@@ -12,8 +12,9 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field
-from decimal import DecimalException
+from decimal import Context, Decimal, DecimalException
 from pathlib import Path
 
 from kube_saver.collectors.retry import _reason, retry_call
@@ -91,36 +92,56 @@ def _parse_cpu_to_millicores(value: str | None) -> float:
         return 0.0
 
 
-def _parse_memory_to_bytes(value: str | None) -> int:
-    """Convert a Kubernetes memory quantity string to bytes.
+_MEMORY_QUANTITY = re.compile(
+    r"(?P<number>[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))"
+    r"(?:[eE][+-]?[0-9]+|(?P<unit>[A-Za-z]+))?"
+)
+_MEMORY_UNITS = {
+    "Ki": Decimal(1024),
+    "Mi": Decimal(1024**2),
+    "Gi": Decimal(1024**3),
+    "Ti": Decimal(1024**4),
+    "Pi": Decimal(1024**5),
+    "Ei": Decimal(1024**6),
+    "n": Decimal("1e-9"),
+    "u": Decimal("1e-6"),
+    "m": Decimal("1e-3"),
+    "k": Decimal(1000),
+    "K": Decimal(1000),  # Keep accepting the legacy uppercase spelling.
+    "M": Decimal(1000**2),
+    "G": Decimal(1000**3),
+    "T": Decimal(1000**4),
+    "P": Decimal(1000**5),
+    "E": Decimal(1000**6),
+}
+_MAX_MEMORY_BYTES = 2**63 - 1
 
-    Supports: '256Mi', '1Gi', '512Ki', '1024'.
-    Returns 0 for empty/None or unparseable values.
+
+def _parse_memory_to_bytes(value: str | None) -> int:
+    """Parse plain bytes, decimal exponents, or the SI units above.
+
+    Fractional bytes round down after scaling. Missing or blank values return
+    zero silently. Invalid or out-of-range quantities return zero with a warning.
     """
+    value = "" if value is None else str(value).strip()
     if not value:
         return 0
-    value = str(value).strip()
-    units: dict[str, float] = {
-        "Ki": 1024,
-        "Mi": 1024**2,
-        "Gi": 1024**3,
-        "Ti": 1024**4,
-        "Pi": 1024**5,
-        "Ei": 1024**6,
-        "K": 1000,
-        "M": 1000**2,
-        "G": 1000**3,
-        "T": 1000**4,
-        "P": 1000**5,
-        "E": 1000**6,
-        "n": 1e-9,
-    }
-    for suffix, multiplier in sorted(units.items(), key=lambda kv: -len(kv[0])):
-        if value.endswith(suffix):
-            return int(float(value[: -len(suffix)]) * multiplier)
     try:
-        return int(float(value))
-    except ValueError:
+        match = _MEMORY_QUANTITY.fullmatch(value)
+        if match is None:
+            raise ValueError("Invalid memory quantity format")
+        unit = match["unit"]
+        if unit is None:
+            quantity = Decimal(value)
+        else:
+            number = match["number"]
+            # The largest multiplier adds at most 19 significant digits.
+            context = Context(prec=len(number) + 19)
+            quantity = context.multiply(Decimal(number), _MEMORY_UNITS[unit])
+        if not 0 <= quantity <= _MAX_MEMORY_BYTES:
+            raise ValueError("Memory quantity is out of range")
+        return int(quantity)
+    except (ValueError, KeyError, DecimalException):
         logger.warning("Unparseable memory value: %r", value)
         return 0
 
