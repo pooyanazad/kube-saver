@@ -85,25 +85,36 @@ def test_extract_cpu_requests_and_limits(
 
 
 class TestParseMemory:
-    def test_mebibytes(self) -> None:
-        assert _parse_memory_to_bytes("256Mi") == 256 * 1024 * 1024
+    @pytest.mark.parametrize(("value", "expected"), [
+        ("512Ki", 512 * 1024), ("256Mi", 256 * 1024**2), ("4Gi", 4 * 1024**3),
+        ("1Ti", 1024**4), ("1Pi", 1024**5), ("1Ei", 1024**6),
+        ("1k", 1000), ("1000K", 1_000_000), ("1M", 1000**2), ("1G", 1000**3),
+        ("1T", 1000**4), ("1P", 1000**5), ("1E", 1000**6),
+        ("3000m", 3), ("3500000u", 3), ("4000000000n", 4),
+        ("1024", 1024), ("0", 0), (" +.5E3 ", 500), ("1e-3", 0),
+        ("1.5Gi", 1536 * 1024**2), ("0.1Ki", 102), ("1.2345k", 1234),
+        ("1.999", 1), ("0.999", 0), ("0.99999999999999999999999999999Ki", 1023),
+        ("9007199254740993", 2**53 + 1), ("9223372036854775807", 2**63 - 1),
+    ])
+    def test_supported_quantities(self, value: str, expected: int, caplog) -> None:
+        assert _parse_memory_to_bytes(value) == expected
+        assert not caplog.records
 
-    def test_gibibytes(self) -> None:
-        assert _parse_memory_to_bytes("1Gi") == 1024**3
-        assert _parse_memory_to_bytes("4Gi") == 4 * 1024**3
+    @pytest.mark.parametrize("value", [None, "", " ", "\t\n"])
+    def test_empty_returns_zero(self, value: str | None, caplog) -> None:
+        assert _parse_memory_to_bytes(value) == 0
+        assert not caplog.records
 
-    def test_kibibytes(self) -> None:
-        assert _parse_memory_to_bytes("512Ki") == 512 * 1024
-
-    def test_kilobytes_decimal(self) -> None:
-        assert _parse_memory_to_bytes("1000K") == 1_000_000
-
-    def test_plain_bytes(self) -> None:
-        assert _parse_memory_to_bytes("1024") == 1024
-
-    def test_empty_returns_zero(self) -> None:
-        assert _parse_memory_to_bytes(None) == 0
-        assert _parse_memory_to_bytes("") == 0
+    @pytest.mark.parametrize("value", [
+        "abcMi", "Mi", "1MiB", "1ki", "1ni", "1 Mi", "1_000", "1.2.3", "1e3Mi",
+        "-1", "-0.1Mi", "-1e-999999", "-500m", "NaN", "NaNMi", "Infinity", "infMi",
+        "-Infinity", "1e1000000", "1e999999999999999999999", "9223372036854775808", "8Ei",
+    ])
+    def test_invalid_returns_zero_with_warning(self, value: str, caplog) -> None:
+        assert _parse_memory_to_bytes(value) == 0
+        assert len(caplog.records) == 1
+        assert caplog.records[0].levelname == "WARNING"
+        assert caplog.records[0].message == f"Unparseable memory value: {value!r}"
 
 
 # ── Fast-fail connection tests (B5) ────────────────────────────────────────
