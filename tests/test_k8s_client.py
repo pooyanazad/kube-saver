@@ -117,6 +117,30 @@ class TestParseMemory:
         assert caplog.records[0].message == f"Unparseable memory value: {value!r}"
 
 
+@pytest.mark.parametrize("as_object", [False, True])
+@pytest.mark.parametrize(("request_value", "limit_value", "request_bytes", "limit_bytes"), [
+    ("1.5Gi", "2G", 1536 * 1024**2, 2_000_000_000),
+    ("abcMi", "1Gi", 0, 1024**3),
+    ("256Mi", "Infinity", 256 * 1024**2, 0),
+    ("-1", "1MiB", 0, 0),
+    (None, "", 0, 0),
+])
+def test_extract_memory_requests_and_limits(
+    as_object: bool, request_value: str | None, limit_value: str | None,
+    request_bytes: int, limit_bytes: int,
+) -> None:
+    spec = {
+        "requests": {"memory": request_value},
+        "limits": {"memory": limit_value},
+    }
+    resource_spec = SimpleNamespace(**spec) if as_object else spec
+
+    quantities = _extract_resource_quantities(resource_spec)
+
+    assert quantities.memory_bytes_request == request_bytes
+    assert quantities.memory_bytes_limit == limit_bytes
+
+
 # ── Fast-fail connection tests (B5) ────────────────────────────────────────
 
 
