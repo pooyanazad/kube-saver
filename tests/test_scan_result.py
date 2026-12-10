@@ -16,10 +16,11 @@ from __future__ import annotations
 import sys
 import types
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
+from kube_saver.collectors.k8s_client import ApiException
 from kube_saver.config import RetryConfig, TimeoutConfig
 from kube_saver.models.core import ScanResult
 
@@ -264,13 +265,76 @@ class TestGetAllPodsScanResult:
         assert all(e.startswith("team-") for e in result.errors)
         assert all("504" in e for e in result.errors)
 
-    def test_ok_when_namespace_list_is_empty(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("names", "excluded", "requested"),
+        [
+            ([], set(), None),
+            (["team-a", "team-b"], {"team-a", "team-b"}, None),
+            (["team-a"], set(), ["team-b"]),
+        ],
+        ids=["empty-response", "all-excluded", "no-filter-matches"],
+    )
+    def test_ok_with_no_selected_namespaces(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        names: list[str], excluded: set[str], requested: list[str] | None,
     ) -> None:
         client, fakes = _build_client(monkeypatch, tmp_path)
-        fakes["core_api"].list_namespace.return_value = MagicMock(items=[])
+        client.exclude_namespaces = excluded
+        client.namespace_filter = requested
+        core = fakes["core_api"]
+        core.list_namespace.return_value = MagicMock(items=[_namespace(name) for name in names])
 
         result = client.get_all_pods()
 
         assert result == ScanResult.success([])
-        fakes["core_api"].list_namespaced_pod.assert_not_called()
+        core.list_namespaced_pod.assert_not_called()
+        assert client.get_namespaces() == []
+
+    @pytest.mark.parametrize(
+        ("exception", "reason", "attempts"),
+        [
+            (ApiException(status=403, reason="Forbidden"), "http 403: Forbidden", 1),
+            (TimeoutError("namespace list timed out"), "TimeoutError: namespace list timed out", 3),
+        ],
+        ids=["forbidden", "timeout"],
+    )
+    def test_failed_enumeration_preserves_reason(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        exception: Exception, reason: str, attempts: int,
+    ) -> None:
+        client, fakes = _build_client(monkeypatch, tmp_path)
+        core = fakes["core_api"]
+        core.list_namespace.side_effect = exception
+
+        result = client.get_all_pods()
+
+        assert result == ScanResult.failure([f"get_namespaces: {reason}"])
+        assert core.list_namespace.call_count == attempts
+        core.list_namespaced_pod.assert_not_called()
+        assert client.get_namespaces() == []
+
+    @pytest.mark.parametrize(
+        ("excluded", "expected_namespaces"),
+        [({"staging"}, ["prod"]), ({"prod", "staging"}, [])],
+        ids=["one-allowed", "all-excluded"],
+    )
+    def test_forbidden_enumeration_uses_explicit_filter(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        excluded: set[str], expected_namespaces: list[str],
+    ) -> None:
+        client, fakes = _build_client(monkeypatch, tmp_path)
+        client.namespace_filter = ["prod", "staging"]
+        client.exclude_namespaces = excluded
+        core = fakes["core_api"]
+        core.list_namespace.side_effect = ApiException(status=403, reason="Forbidden")
+        core.list_namespaced_pod.return_value = MagicMock(items=[_pod("api-0", "prod")])
+
+        result = client.get_all_pods()
+
+        assert result.ok is True
+        assert result.errors == []
+        assert [pod.namespace for pod in result.pods] == expected_namespaces
+        core.list_namespace.assert_called_once_with(_request_timeout=5)
+        assert core.list_namespaced_pod.call_args_list == [
+            call(namespace, _request_timeout=5) for namespace in expected_namespaces
+        ]

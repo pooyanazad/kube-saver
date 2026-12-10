@@ -136,7 +136,7 @@ def _analysis_result(scan: ScanResult, measured: bool = True):
     return resource, cost, [], scan
 
 
-def test_failed_scan_does_not_write_a_successful_empty_report(monkeypatch, tmp_path) -> None:
+def test_report_distinguishes_failed_and_empty_scans(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         cli_mod,
         "_run_analysis",
@@ -147,6 +147,9 @@ def test_failed_scan_does_not_write_a_successful_empty_report(monkeypatch, tmp_p
     assert result.exit_code == exitcodes.ANALYSIS_ERROR
     assert "prod: HTTP 403 Forbidden" in result.output
     assert not output.exists()
+
+    monkeypatch.setattr(cli_mod, "_run_analysis", lambda: _analysis_result(ScanResult.success([])))
+    assert CliRunner().invoke(cli_mod.cli, ["report", "-o", str(output)]).exit_code == 0
 
 
 def test_partial_scan_marks_html_and_json_outputs(monkeypatch, tmp_path) -> None:
