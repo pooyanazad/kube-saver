@@ -3,12 +3,12 @@
 Verifies the three scan outcomes against the same fake-kubernetes harness
 used by the retry tests:
 
-* ``ok``     — every namespace lists cleanly.
+* ``ok``     — every selected namespace lists cleanly, including an empty selection.
 * ``partial``— one namespace fails after retries; the other's pods are
   still returned and the failed namespace's final error is preserved in
   ``ScanResult.errors``.
-* ``failed`` — every namespace fails (or no namespaces are readable) so
-  no pods are returned and the error is recorded.
+* ``failed`` — namespace enumeration fails, or pod listing errors leave
+  no usable pods. The errors are recorded.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from kube_saver.config import RetryConfig, TimeoutConfig
+from kube_saver.models.core import ScanResult
 
 
 def _make_api_exception(status: int, reason: str | None = None) -> Exception:
@@ -263,22 +264,13 @@ class TestGetAllPodsScanResult:
         assert all(e.startswith("team-") for e in result.errors)
         assert all("504" in e for e in result.errors)
 
-    def test_failed_when_no_namespaces_are_readable(
+    def test_ok_when_namespace_list_is_empty(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _patch_api_exception_type(monkeypatch)
         client, fakes = _build_client(monkeypatch, tmp_path)
-
-        # No readable namespaces (RBAC / cluster down).
         fakes["core_api"].list_namespace.return_value = MagicMock(items=[])
 
         result = client.get_all_pods()
 
-        assert result.ok is False
-        assert result.partial is False
-        assert result.failed is True
-        assert result.pods == []
-        assert len(result.errors) == 1
-        assert "get_namespaces" in result.errors[0]
-        # Never even tried to list pods since there were no namespaces.
-        assert fakes["core_api"].list_namespaced_pod.call_count == 0
+        assert result == ScanResult.success([])
+        fakes["core_api"].list_namespaced_pod.assert_not_called()

@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 # typed replacement under C5.2a/b/c.
 #
 #   self.connect()          (context lookup)   -> pass to load_kube_config
-#   get_namespaces()        (namespace list)   -> return []
+#   _collect_namespaces()   (namespace list)   -> return [], reason
 #   _collect_pods()         (pod listing)      -> return [], reason
 #
 # The two ``get_cluster_info`` handlers (version query -> "unknown", node
@@ -381,10 +381,17 @@ class K8sClient:
     def get_namespaces(self) -> list[NamespaceInfo]:
         """Return all user-visible namespaces with their metadata.
 
-        Respects ``namespace_filter`` and ``exclude_namespaces``. Transient
-        API failures (5xx, 429, timeouts) are retried via ``retry_call``
-        using the client's ``RetryConfig``; after exhaustion the final
-        error is treated as an RBAC failure and an empty list is returned.
+        Applies the configured filters and returns an empty list on failure.
+        Use ``get_all_pods`` for a scan that includes enumeration errors.
+        """
+        namespaces, _error = self._collect_namespaces()
+        return namespaces
+
+    def _collect_namespaces(self) -> tuple[list[NamespaceInfo], str | None]:
+        """Return the filtered namespaces and any final enumeration error.
+
+        Transient failures are retried using the client's retry policy.
+        An explicit namespace filter can supply the namespaces after a 403.
         """
         try:
             ns_list = retry_call(
@@ -402,16 +409,19 @@ class K8sClient:
                 logger.info(
                     "Cannot list namespaces; scanning explicit namespace_filter"
                 )
-                return [
+                namespaces = [
                     NamespaceInfo(name=name)
                     for name in self.namespace_filter
                     if name not in self.exclude_namespaces
                 ]
-            logger.warning("Cannot list namespaces (RBAC?): %s", exc)
-            return []
+                return namespaces, None
+            reason = _reason(exc)
+            logger.warning("Cannot list namespaces: %s", reason)
+            return [], reason
         except Exception as exc:
-            logger.warning("Cannot list namespaces after retries: %s", exc)
-            return []
+            reason = _reason(exc)
+            logger.warning("Cannot list namespaces after retries: %s", reason)
+            return [], reason
 
         results: list[NamespaceInfo] = []
         for ns in ns_list:
@@ -426,7 +436,7 @@ class K8sClient:
                     labels=dict(ns.metadata.labels or {}),
                 )
             )
-        return results
+        return results, None
 
     def get_namespace_pod_count(self, namespace: str) -> int:
         """Count running pods in a namespace."""
@@ -606,31 +616,14 @@ class K8sClient:
     def get_all_pods(self) -> ScanResult:
         """Fetch pods across all non-excluded namespaces as a ScanResult.
 
-        Iterates over every namespace returned by ``get_namespaces`` and
-        lists pods in each via ``_collect_pods``. The returned
-        ``ScanResult`` preserves the final API error for any namespace
-        whose pod listing failed after retries were exhausted:
-
-        * ``ok`` — every namespace listed cleanly, no errors.
-        * ``partial`` — at least one namespace failed but some pods were
-          still collected; ``errors`` holds one ``"namespace: reason"``
-          string per failure.
-        * ``failed`` — no pods could be collected (either no namespaces
-          were visible, or every namespace failed); ``errors`` records
-          the underlying reason(s) and ``pods`` is empty.
-
-        Args:
-            None.
-
-        Returns:
-            A ``ScanResult`` carrying the successfully collected pods and
-            one human-readable error string per failed namespace.
+        A successful scan can have an empty namespace selection. If
+        namespace enumeration fails, the result records the final error.
+        Pod listing errors make the scan partial when some pods were
+        collected and failed when the errors leave no pods to report.
         """
-        namespaces = self.get_namespaces()
-        if not namespaces:
-            return ScanResult.failure(
-                ["get_namespaces: no readable namespaces (RBAC or cluster down)"]
-            )
+        namespaces, namespace_error = self._collect_namespaces()
+        if namespace_error is not None:
+            return ScanResult.failure([f"get_namespaces: {namespace_error}"])
 
         all_pods: list[PodResourceInfo] = []
         errors: list[str] = []
