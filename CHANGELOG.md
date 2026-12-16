@@ -1,9 +1,13 @@
 # Changelog
 
-## 2.0.0 — unreleased
+## 2.0.1 (unreleased)
 
-This release candidate packages the runtime safety improvements and documentation
-now present on `main`. Publication remains subject to owner approval.
+- Install the CLI directly from PyPI. The package description and the Pages
+  guide now use the same command and include a version check.
+- Use absolute links for documentation and screenshots so they also work
+  outside GitHub.
+
+## 2.0.0 (2026-10-09)
 
 ### Upgrade notes
 

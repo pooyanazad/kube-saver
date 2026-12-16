@@ -25,9 +25,10 @@ The owner must complete authentication, account security, ownership, and any
 publisher authorization. No long-lived PyPI token belongs in GitHub or chat.
 
 Run **Publish verified package to PyPI** on main first with `publish_pypi=false`.
-For the reviewed v2.0.0 assets, the defaults pin tag `v2.0.0`, source commit
-`aabcf088c0f1500728380beb9c060b59908d83e5`, and SHA256SUMS.txt digest
-`dfaefb920456d7cf87c6a37d40ccf8bc19522c7b11fdb5d4a585cc3ea3a98206`.
+Use the **new** GitHub release tag, its full source commit and the SHA256 of
+the published `SHA256SUMS.txt` file. The original v2.0.0 inputs refer to an
+already published release and cannot update its PyPI description.
+
 The workflow requires successful latest main CI for the selected source and
 verifies the remote tag, checksum manifest, distribution hashes,
 source/metadata versions, Twine 7 checks (required for metadata 2.5), and the
@@ -40,6 +41,16 @@ OIDC `id-token: write`. It rechecks the tag and hashes and refuses an existing
 PyPI version; it never skips mismatched files. Network/authentication errors
 stop publication. PyPI distribution files cannot be replaced after upload.
 
-After publication, verify the project/version page, downloaded hashes, and a
-fresh isolated PyPI installation. Only then update installation documentation
-to promise `pip install kube-saver`. Keep historical releases and images intact.
+## Check the installation instructions on both sites
+
+1. Inspect the built wheel's description before publishing. PyPI renders
+   the README packaged with each release. Editing the repository alone does
+   not update that description.
+2. After publication, verify the project page and downloaded hashes. In a
+   fresh virtual environment run `python -m pip install kube-saver` and
+   `kube-saver version`. Check the reported version against the intended tag.
+3. Pages is independent of PyPI. Review the **Documentation** workflow's
+   preview for the merged commit. To deploy an approved build, run that workflow
+   on `main` with `publish_docs=true`. Confirm that **Publish approved documentation**
+   succeeded and check the [live installation guide](https://pooyanazad.github.io/kube-saver/getting-started/).
+   Publishing documentation does not require a new Python release.
