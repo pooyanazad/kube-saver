@@ -129,11 +129,12 @@ an existing file.
 
 ## Option 3: CI / GitHub Actions
 
-A native CI example, after setting up Python 3.10+ with `actions/setup-python`.
-The install uses a reviewed source commit and requires Git on the runner;
-PyPI availability has not been established.
-Here `KUBECONFIG_YAML` is a secret containing kubeconfig **contents**;
-`KUBECONFIG` must point to the file written on the runner:
+Set up Python 3.10 or later with `actions/setup-python`. This example installs
+kube-saver from [PyPI](https://pypi.org/project/kube-saver/). For reproducible
+CI builds, pin the version you have tested, for example `kube-saver==2.0.0`.
+
+Store the kubeconfig contents in the `KUBECONFIG` secret. The first step writes
+those contents to a file and sets `KUBECONFIG` to its path for subsequent steps.
 
 ```yaml
 - name: Prepare kubeconfig
@@ -145,7 +146,7 @@ Here `KUBECONFIG_YAML` is a secret containing kubeconfig **contents**;
     echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
 
 - name: Install kube-saver
-  run: python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@b2f0fdfc54fb13621c602373b7a5b91a8d483c3f"
+  run: python -m pip install kube-saver
 
 - name: Generate report
   run: kube-saver report -o cost-report.html
@@ -171,6 +172,6 @@ report using your CI artifact mechanism after reviewing who can access it.
 
 ## See also
 
-- [RBAC permissions](rbac.md) — what to grant your service account
-- [Getting started](getting-started.md) — local and managed cluster setup
-- [Support matrix](support-matrix.md) — container runtime compatibility
+- [RBAC permissions](rbac.md), what to grant your service account
+- [Getting started](getting-started.md), local and managed cluster setup
+- [Support matrix](support-matrix.md), container runtime compatibility

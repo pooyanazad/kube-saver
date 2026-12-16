@@ -61,17 +61,14 @@ Cost figures are projections from configured rates and a point-in-time scan. Wit
 
 ## Quick start
 
-PyPI package availability is not verified: its `kube-saver` endpoint returned
-HTTP 404 on 2026-10-09 UTC. This example installs the reviewed 2.0.0 source
-commit instead. See [release assets](https://github.com/pooyanazad/kube-saver/releases)
-for wheel installation when available.
-
-Requires Python 3.10+, Git for the pinned source install below, and read access to a Kubernetes cluster. Install metrics-server for measured usage and right-sizing candidates.
+Install [kube-saver from PyPI](https://pypi.org/project/kube-saver/) with Python 3.10 or later.
+Live scans require read access to a Kubernetes cluster. Install metrics-server
+for measured usage and right-sizing recommendations.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@b2f0fdfc54fb13621c602373b7a5b91a8d483c3f"
+python -m pip install kube-saver
 kube-saver doctor
 ```
 
