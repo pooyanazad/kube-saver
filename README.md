@@ -6,7 +6,7 @@ self-contained HTML report, or write a local resource-change plan for review.
 Live scans need Kubernetes API access; generated reports can be opened offline.
 No hosted kube-saver account or service is required.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/pooyanazad/kube-saver/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Kubernetes](https://img.shields.io/badge/kubernetes-%23326ce5.svg)](https://kubernetes.io/)
 
@@ -36,24 +36,24 @@ Illustrative display only: a 0% efficiency value with estimated telemetry does n
 - **Markdown spike alerts**, daily summaries written to local files, no webhook needed
 - **Measured usage or estimated fallback**: metrics-server samples → request-based estimates
 
-Cost figures are projections from configured rates and a point-in-time scan. Without metrics-server, request-based figures are upper bounds; they do not trigger right-sizing recommendations or spike alerts. They are not cloud invoices or guaranteed bill savings. See the [cost model and FAQ](docs/faq.md).
+Cost figures are projections from configured rates and a point-in-time scan. Without metrics-server, request-based figures are upper bounds; they do not trigger right-sizing recommendations or spike alerts. They are not cloud invoices or guaranteed bill savings. See the [cost model and FAQ](https://pooyanazad.github.io/kube-saver/faq/).
 
 ---
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="kube-saver TUI dashboard" width="780" />
+  <img src="https://raw.githubusercontent.com/pooyanazad/kube-saver/main/docs/screenshots/dashboard.png" alt="kube-saver TUI dashboard" width="780" />
 </p>
 <p align="center"><em>Namespace overview, wastes, pods, and monthly cost at a glance.</em></p>
 
 <p align="center">
-  <img src="docs/screenshots/cost.png" alt="kube-saver cost breakdown" width="780" />
+  <img src="https://raw.githubusercontent.com/pooyanazad/kube-saver/main/docs/screenshots/cost.png" alt="kube-saver cost breakdown" width="780" />
 </p>
 <p align="center"><em>Per-namespace cost breakdown with CPU and memory waste.</em></p>
 
 <p align="center">
-  <img src="docs/screenshots/recommendations.png" alt="kube-saver recommendations" width="780" />
+  <img src="https://raw.githubusercontent.com/pooyanazad/kube-saver/main/docs/screenshots/recommendations.png" alt="kube-saver recommendations" width="780" />
 </p>
 <p align="center"><em>Candidate right-sizing recommendations with modeled savings per workload; review against representative load.</em></p>
 
@@ -69,10 +69,14 @@ for measured usage and right-sizing recommendations.
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install kube-saver
-kube-saver doctor
+kube-saver version
 ```
 
+Check cluster access, then try the dashboard or generate a local report.
+
 ```bash
+kube-saver doctor
+
 # Interactive TUI, opens immediately
 kube-saver
 
@@ -84,7 +88,7 @@ kube-saver report -o cost-report.html --json cost-report.json
 kube-saver pr-plan -d ./pr-files
 ```
 
-See the [full getting started guide](docs/getting-started.md) for kind, EKS, Docker Desktop, and generic kubeconfig.
+See the [full getting started guide](https://pooyanazad.github.io/kube-saver/getting-started/) for kind, EKS, Docker Desktop, and generic kubeconfig.
 
 ---
 
@@ -97,13 +101,13 @@ against workload bursts, scheduling, and service objectives before applying them
 
 `pr-plan` writes files locally. Running its generated `kubectl patch` script
 changes the cluster; it does not update GitOps manifests or open a GitHub PR.
-See [safety and trust](docs/safety.md) for the current recommendation boundaries.
+See [safety and trust](https://pooyanazad.github.io/kube-saver/safety/) for the current recommendation boundaries.
 
 ## Where kube-saver fits
 
 kube-saver focuses on local cost estimates and portable review files. For ongoing
 cost allocation, historical sizing, or automatic resource updates, compare the
-workflows in the [comparison guide](docs/comparison.md).
+workflows in the [comparison guide](https://pooyanazad.github.io/kube-saver/comparison/).
 
 ---
 
@@ -137,22 +141,22 @@ Live scans require cluster connectivity, Python dependencies, and valid credenti
 
 | Document | What's inside |
 |---|---|
-| [Documentation index](docs/README.md) | Browse all guides by task |
-| [Cost model and FAQ](docs/faq.md) | Pricing formula, telemetry, limitations |
-| [Getting started](docs/getting-started.md) | First-run guide for kind, EKS, Docker Desktop, generic kubeconfig |
-| [CLI reference](docs/cli-reference.md) | Every command, flag, JSON helper, server mode |
-| [Configuration](docs/configuration.md) | Currency, modeled pricing, configuration and env vars |
-| [Architecture](docs/architecture.md) | Module map, data flow, runtime source chain |
-| [Comparison](docs/comparison.md) | Workflow comparison with k9s, Goldilocks, VPA, OpenCost |
-| [Safety & trust](docs/safety.md) | What kube-saver will never do, RBAC, recommendation boundaries |
-| [Self-contained outputs](docs/self-contained.md) | Why no hosted service, output guarantees |
-| [Troubleshooting](docs/troubleshooting.md) | Common issues and fixes |
+| [Documentation index](https://pooyanazad.github.io/kube-saver/) | Browse all guides by task |
+| [Cost model and FAQ](https://pooyanazad.github.io/kube-saver/faq/) | Pricing formula, telemetry, limitations |
+| [Getting started](https://pooyanazad.github.io/kube-saver/getting-started/) | First-run guide for kind, EKS, Docker Desktop, generic kubeconfig |
+| [CLI reference](https://pooyanazad.github.io/kube-saver/cli-reference/) | Every command, flag, JSON helper, server mode |
+| [Configuration](https://pooyanazad.github.io/kube-saver/configuration/) | Currency, modeled pricing, configuration and env vars |
+| [Architecture](https://pooyanazad.github.io/kube-saver/architecture/) | Module map, data flow, runtime source chain |
+| [Comparison](https://pooyanazad.github.io/kube-saver/comparison/) | Workflow comparison with k9s, Goldilocks, VPA, OpenCost |
+| [Safety & trust](https://pooyanazad.github.io/kube-saver/safety/) | What kube-saver will never do, RBAC, recommendation boundaries |
+| [Self-contained outputs](https://pooyanazad.github.io/kube-saver/self-contained/) | Why no hosted service, output guarantees |
+| [Troubleshooting](https://pooyanazad.github.io/kube-saver/troubleshooting/) | Common issues and fixes |
 
 ---
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for workflow.
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/pooyanazad/kube-saver/blob/main/CONTRIBUTING.md) for workflow.
 
 ```bash
 git clone https://github.com/pooyanazad/kube-saver.git
@@ -168,4 +172,4 @@ mypy src
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/pooyanazad/kube-saver/blob/main/LICENSE).

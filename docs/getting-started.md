@@ -8,8 +8,9 @@ description: Install kube-saver, authenticate to Kubernetes, check metrics-serve
 
 This guide walks you from a fresh install to your first kube-saver output on the four most common cluster types.
 
-Requires Python 3.10+ and a reachable Kubernetes cluster with read permissions.
-Setup time depends on cluster access, credentials, and metrics availability.
+Installation and the version check require Python 3.10 or later. You can run
+both without a cluster. Live scans need a reachable Kubernetes API and read
+permissions.
 
 ---
 
@@ -24,6 +25,11 @@ python -m pip install kube-saver
 kube-saver version
 ```
 
+The version command prints the installed release. To upgrade an existing
+installation in the active environment, run `python -m pip install --upgrade kube-saver`.
+
+### Install a release wheel
+
 Alternatively, download a wheel from the selected
 [GitHub release](https://github.com/pooyanazad/kube-saver/releases), verify it
 against that release's `SHA256SUMS.txt`, and install the downloaded file:
@@ -33,10 +39,10 @@ python -m pip install ./kube_saver-2.0.0-py3-none-any.whl
 kube-saver version
 ```
 
-Run the command from the directory containing the downloaded wheel. Replace
-`2.0.0` with the version you downloaded.
+Run these commands in the directory containing the wheel. The filename above
+is an example. Use the filename from the release you verified.
 
-From source (recommended for development):
+### Install from source for development
 
 ```bash
 git clone https://github.com/pooyanazad/kube-saver.git

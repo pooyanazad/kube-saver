@@ -10,6 +10,14 @@ kube-saver estimates Kubernetes CPU and memory costs from resource requests,
 metrics-server samples, and configured pricing rates. It runs locally and
 produces a terminal dashboard, HTML reports, and reviewable resource-change plans.
 
+With Python 3.10 or later, run these commands in a virtual environment.
+The version check runs locally without a Kubernetes connection.
+
+```bash
+python -m pip install kube-saver
+kube-saver version
+```
+
 | Task | Guide |
 |---|---|
 | Install and generate a first report | [Getting started](getting-started.md) |
