@@ -42,7 +42,10 @@ The right-sizing engine applies these guardrails to the current metrics sample:
 | **Single-container workloads** | Pods with sidecars are skipped because pod metrics cannot be split safely |
 | **Protected namespaces and exclusions** | Configured namespaces, labels, and annotations suppress recommendations |
 
-The tool uses a current snapshot, not historical peak usage. Review recommendations against workload bursts and service objectives before applying the generated script.
+By default, the tool uses the current snapshot. With [usage history](cli-reference.md#usage-history),
+`report` and `pr-plan` use the larger of the live reading and historical peak.
+They skip workloads with sparse history. Short bursts between readings can
+still be missed. Review service objectives before running any patch.
 
 Confidence labels come from utilization ratios, not statistical intervals; plans
 include low, medium, and high confidence candidates. Workload consolidation takes

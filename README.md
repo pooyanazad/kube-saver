@@ -45,6 +45,23 @@ The dashboard uses your current Kubernetes context. Press **2** for costs,
 Without it, you can still see the cost of requests. Missing readings show
 up as `N/A` and never trigger a recommendation.
 
+## What happens during the lunch rush?
+
+One quiet reading can miss a spike. Leave the collector running in a terminal
+to save usage locally. After a week, run the report in another terminal.
+
+```bash
+kube-saver collect --interval 5m
+```
+
+```bash
+kube-saver report --period 7d -o week.html
+```
+
+The report shows the average, P95, P99 and peak. A busy replica can rule out
+a cut that looked reasonable in a single scan. Sparse history also blocks
+suggestions. [How sampling works](https://pooyanazad.github.io/kube-saver/cli-reference/#usage-history)
+
 ## Share a report or review a change
 
 ```bash
@@ -56,6 +73,7 @@ Open the HTML file offline or use the JSON in CI. The numbers use
 [configurable rates](https://pooyanazad.github.io/kube-saver/configuration/).
 Check for internal names before sharing a report.
 
+Add `--period 7d` to both commands to use the same history window.
 Start with `review/summary.md`. The plan stays on your machine. It won't open
 a pull request or change your cluster. Running the generated patch script
 yourself changes live workloads. For GitOps, edit your manifests instead.

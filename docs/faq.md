@@ -61,9 +61,10 @@ exits with code 4 instead of writing an empty successful report. See [troublesho
 
 ## Does it collect historical usage or eBPF metrics?
 
-The current recommendation path uses present metrics-server samples. It does not
-build a historical peak or percentile model. The eBPF module performs capability
-detection only; live probes are not implemented.
+Run `kube-saver collect` to store up to 30 days of local measurements.
+Add `--period 7d` to `report` or `pr-plan` to use peaks and require adequate
+[history coverage](cli-reference.md#usage-history). The default is a live
+snapshot. The eBPF module only detects capabilities.
 
 ## Does it change my cluster or open pull requests?
 
@@ -83,7 +84,7 @@ It uses CPU × 1.5 and memory × 1.2, rounding upward. CLI defaults also retain
 and relative floors are configurable; aggressive mode skips relative floors.
 Workload consolidation considers all collected sibling samples, including busy
 replicas without independent candidates. This does not protect against future
-peaks or prove coverage of replicas outside the snapshot. Confidence labels are utilization-ratio heuristics,
+peaks or prove coverage of replicas outside the snapshot. Snapshot confidence labels are utilization-ratio heuristics,
 not statistical confidence intervals. They use the least wasteful observed
 sibling. Different sibling requests suppress recommendations for the affected
 resource, as the current controller template is ambiguous. See [safety](safety.md).

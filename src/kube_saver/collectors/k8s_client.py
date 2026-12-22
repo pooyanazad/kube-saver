@@ -9,6 +9,7 @@ rather than crashing the entire scan.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import os
@@ -319,6 +320,19 @@ class K8sClient:
         return self._apps_api
 
     # ── High-level queries ────────────────────────────────────────────────
+
+    def history_key(self) -> str:
+        """Scope samples to the selected context and connected API endpoint."""
+        context = self.context
+        if not context:
+            path = self._resolve_kubeconfig_path()
+            if path and Path(path).exists():
+                _, active = k8s_config.list_kube_config_contexts()
+                context = active["name"]
+            else:
+                context = "in-cluster"
+        endpoint = self.core.api_client.configuration.host
+        return hashlib.sha256(f"{context}\0{endpoint}".encode()).hexdigest()
 
     def get_cluster_info(self) -> ClusterInfo:
         """Fetch basic cluster information and node totals.

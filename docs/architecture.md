@@ -59,6 +59,7 @@ Falling back is **not an error**, it is by design. kube-saver degrades gracefull
 | `src/kube_saver/recommenders/` | Right-sizing suggestion engine |
 | `src/kube_saver/tui/` | Textual TUI app, data loading, screen rendering |
 | `src/kube_saver/exporters/` | HTML, JSON, YAML, Helm, Prometheus, Markdown, PR plan, notifications |
+| `src/kube_saver/history.py` | Optional SQLite collection, percentiles and peak-based sizing |
 | `src/kube_saver/server.py` | Read-only HTTP API (loopback default) |
 | `src/kube_saver/config.py` | Config loading, validation, default generation |
 | `src/kube_saver/cli.py` | Click CLI entry point |

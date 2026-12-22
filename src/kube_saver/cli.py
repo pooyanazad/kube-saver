@@ -3,6 +3,7 @@
 Subcommands::
 
     kube-saver              Launch the TUI dashboard (default).
+    kube-saver collect      Save measured workload usage locally.
     kube-saver demo         Explore the dashboard with sample data.
     kube-saver report       Generate self-contained HTML report.
     kube-saver pr-plan      Generate local PR plan files.
@@ -15,7 +16,11 @@ Subcommands::
 from __future__ import annotations
 
 import json
+import re
+import sqlite3
 import sys
+import time
+from dataclasses import asdict
 from pathlib import Path
 
 import click
@@ -28,14 +33,15 @@ from kube_saver.analyzers.resource_waste import (
 )
 from kube_saver.collectors.k8s_client import K8sClient
 from kube_saver.collectors.runtime import RuntimeCollector
-from kube_saver.models.core import Recommendation, ScanResult
+from kube_saver.history import RETENTION, History
+from kube_saver.models.core import NamespaceInfo, Recommendation, ScanResult
 from kube_saver.pricing.engine import PricingEngine
 from kube_saver.recommenders.engine import generate_recommendations
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 
-def _run_analysis() -> tuple[
+def _run_analysis(history: History | None = None) -> tuple[
     ResourceWasteReport, CostWasteReport, list[Recommendation], ScanResult
 ]:
     """Run the full analysis pipeline.
@@ -56,7 +62,12 @@ def _run_analysis() -> tuple[
     client.connect()
     scan = client.get_all_pods()
     pods = scan.pods
-    namespaces = client.get_namespaces()
+    # Reuse the pod listing on each collection tick. A second namespace query
+    # could drop samples if it fails or the namespace list changes mid-scan.
+    namespaces = (
+        [NamespaceInfo(name) for name in sorted({pod.namespace for pod in pods})]
+        if history else client.get_namespaces()
+    )
 
     runtime = RuntimeCollector(
         prefer_ebpf=True,
@@ -81,11 +92,20 @@ def _run_analysis() -> tuple[
             memory_per_gb_hour=(rates.memory_per_gb_hour_usd if rates.memory_per_gb_hour_usd > 0 else None),
         )
     cost_report = analyze_cost_waste(resource_report, pricing)
-    recs = generate_recommendations(resource_report, pricing, config=config)
+    if history is None:
+        recs = generate_recommendations(resource_report, pricing, config=config)
+    elif scan.partial or scan.failed:
+        recs = []
+    else:
+        key = client.history_key()
+        try:
+            recs = history.analyze(key, resource_report, pricing, config)
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            raise click.ClickException(f"History error: {exc}") from exc
     return resource_report, cost_report, recs, scan
 
 
-def _safe_run_analysis() -> tuple[
+def _safe_run_analysis(history: History | None = None) -> tuple[
     ResourceWasteReport, CostWasteReport, list[Recommendation], ScanResult
 ]:
     """Run the analysis pipeline and translate failures into stable exit codes.
@@ -119,11 +139,14 @@ def _safe_run_analysis() -> tuple[
         pass
 
     try:
-        result = _run_analysis()
+        result = _run_analysis(history) if history else _run_analysis()
         scan = result[3]
         if scan.failed:
             detail = "; ".join(scan.errors) or "no pod data could be collected"
             click.echo(f"Error: pod scan failed — {detail}", err=True)
+            raise SystemExit(exitcodes.ANALYSIS_ERROR)
+        if scan.partial and history:
+            click.echo("Incomplete scan. History requires a complete pod listing.", err=True)
             raise SystemExit(exitcodes.ANALYSIS_ERROR)
         if scan.partial:
             click.echo(
@@ -131,7 +154,7 @@ def _safe_run_analysis() -> tuple[
                 err=True,
             )
         return result
-    except SystemExit:
+    except (SystemExit, click.ClickException):
         raise
     except FileNotFoundError as exc:
         click.echo(f"Error: kubeconfig not found — {exc}", err=True)
@@ -225,18 +248,76 @@ def tui() -> None:
     app.run()
 
 
+def _duration(value: str) -> int:
+    match = re.fullmatch(r"([1-9][0-9]{0,6})([smhd])", value)
+    if not match:
+        raise click.BadParameter("Use a positive duration such as 5m, 24h or 7d.")
+    return int(match[1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[match[2]]
+
+
+def _database(path: Path | None) -> Path:
+    return path or Path.home() / ".kube-saver" / "history.db"
+
+
+def _history(period: str | None, database: Path | None) -> History | None:
+    if period is None:
+        if database:
+            raise click.UsageError("--database requires --period for historical sizing.")
+        return None
+    seconds = _duration(period)
+    if not 3600 <= seconds <= RETENTION:
+        raise click.BadParameter("Choose a period between 1h and 30d.", param_hint="--period")
+    return History(_database(database), seconds)
+
+
+_database_option = click.option(
+    "--database", type=click.Path(path_type=Path, dir_okay=False),
+    help="SQLite sample file (default: ~/.kube-saver/history.db).",
+)
+_period_option = click.option(
+    "--period", help="Size requests using local history, for example 24h or 7d.",
+)
+
+
+@cli.command()
+@_database_option
+@click.option("--interval", default="5m", show_default=True, help="Time between scans.")
+@click.option("--once", is_flag=True, help="Collect one snapshot and exit.")
+def collect(interval: str, database: Path | None, once: bool) -> None:
+    """Record measured workload usage locally until interrupted."""
+    delay = _duration(interval)
+    if not 15 <= delay <= 86400:
+        raise click.BadParameter("Choose an interval between 15s and 1d.", param_hint="--interval")
+    history = History(_database(database))
+    while True:
+        _safe_run_analysis(history)
+        click.echo(f"Recorded {history.recorded} workloads in {history.path}")
+        if not history.recorded:
+            click.echo("No eligible readings. Check metrics-server and single-container coverage.", err=True)
+        if once:
+            return
+        time.sleep(delay)
+
+
 # ── Report ────────────────────────────────────────────────────────────────
 
 
 @cli.command()
 @click.option("-o", "--output", default="kube-saver-report.html", help="Output HTML file path.")
 @click.option("--json", "json_output", default=None, type=click.Path(), help="Also write a JSON report.")
-def report(output: str, json_output: str | None) -> None:
+@_period_option
+@_database_option
+def report(output: str, json_output: str | None, period: str | None, database: Path | None) -> None:
     """Generate a self-contained HTML executive report."""
-    resource_report, cost_report, recs, scan = _safe_run_analysis()
+    history = _history(period, database)
+    if history and any(
+        name and Path(name).resolve() == history.path.resolve() for name in (output, json_output)
+    ):
+        raise click.UsageError("Choose output paths separate from the history database.")
+    resource_report, cost_report, recs, scan = _safe_run_analysis(history)
     from kube_saver.exporters.report_generator import generate_html_report
     result = generate_html_report(
-        resource_report, cost_report, recs, degraded_errors=scan.errors
+        resource_report, cost_report, recs, degraded_errors=scan.errors, history=history
     )
     Path(output).write_text(result.html, encoding="utf-8")
     click.echo(f"Report written to {output}")
@@ -251,6 +332,11 @@ def report(output: str, json_output: str | None) -> None:
             degraded=scan.partial,
             degraded_errors=scan.errors,
         )
+        if history:
+            payload["history"] = {
+                "period_seconds": history.period,
+                "workloads": [asdict(workload) for workload in history.workloads or []],
+            }
         Path(json_output).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         click.echo(f"JSON report written to {json_output}")
 
@@ -260,11 +346,18 @@ def report(output: str, json_output: str | None) -> None:
 
 @cli.command("pr-plan")
 @click.option("-d", "--dir", "out_dir", default=".kube-saver", help="Output directory for plan files.")
-def pr_plan(out_dir: str) -> None:
+@_period_option
+@_database_option
+def pr_plan(out_dir: str, period: str | None, database: Path | None) -> None:
     """Generate local PR plan files (summary, patches, review)."""
-    resource_report, cost_report, recs, _scan = _safe_run_analysis()
+    history = _history(period, database)
+    _, _, recs, _ = _safe_run_analysis(history)
     from kube_saver.exporters.pr_generator import apply_plan_locally, generate_pr_plan
-    plan = generate_pr_plan(recs)
+    plan = generate_pr_plan(recs, period=period)
+    if history and any(
+        (Path(out_dir) / name).resolve() == history.path.resolve() for name in plan.files
+    ):
+        raise click.UsageError("Choose a plan directory separate from the history database.")
     path = apply_plan_locally(plan, output_dir=out_dir)
     click.echo(f"PR plan written to {path}/")
     click.echo("  - summary.md")
