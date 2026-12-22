@@ -140,7 +140,7 @@ def load_data(config: KubeSaverConfig) -> TUIData:
         except Exception as exc:
             logger.warning("Recommendations failed: %s", exc)
 
-        if data.cost_report is not None:
+        if data.cost_report is not None and not data.degraded:
             try:
                 data.alerts = evaluate_alerts(
                     data.resource_report,

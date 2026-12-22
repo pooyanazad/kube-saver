@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from kube_saver.models.core import (
+    MetricSource,
     NamespaceInfo,
     PodResourceInfo,
 )
@@ -64,7 +65,10 @@ class NamespaceAnalysis:
     memory_waste_bytes: int = 0
     cpu_request_millicores: float = 0.0
     memory_request_bytes: int = 0
-    efficiency_score: float = 100.0
+    measured_pods: int = 0
+    measured_cpu_request: float = 0.0
+    measured_memory_request: int = 0
+    efficiency_score: float | None = None
 
 
 @dataclass
@@ -77,13 +81,19 @@ class ResourceWasteReport:
     total_cpu_request_millicores: float = 0.0
     total_memory_request_bytes: int = 0
     total_pods: int = 0
+    measured_pods: int = 0
+    measured_cpu_request: float = 0.0
+    measured_memory_request: int = 0
     metrics_available: bool = False
     has_real_usage: bool = False
 
     @property
-    def overall_efficiency(self) -> float:
-        req = max(self.total_cpu_request_millicores, 1.0)
-        return round((req - self.total_cpu_waste_millicores) / req * 100, 1)
+    def overall_efficiency(self) -> float | None:
+        return _score_efficiency(self.total_cpu_waste_millicores, self.measured_cpu_request)
+
+    @property
+    def complete_coverage(self) -> bool:
+        return self.total_pods > 0 and self.measured_pods == self.total_pods
 
 
 def analyze_resource_waste(
@@ -96,13 +106,7 @@ def analyze_resource_waste(
     for pod in pods:
         pods_by_namespace.setdefault(pod.namespace, []).append(pod)
 
-    report = ResourceWasteReport(
-        namespaces=[],
-        metrics_available=metrics_available,
-        has_real_usage=metrics_available and any(
-            pod.actual.cpu_millicores > 0 or pod.actual.memory_bytes > 0 for pod in pods
-        ),
-    )
+    report = ResourceWasteReport(metrics_available=metrics_available)
 
     for ns in namespaces:
         ns_pods = pods_by_namespace.get(ns.name, [])
@@ -116,6 +120,10 @@ def analyze_resource_waste(
         for pod in ns_pods:
             pw = _analyze_pod(pod)
             ns_analysis.pod_waste.append(pw)
+            if pw.has_usage_data:
+                ns_analysis.measured_pods += 1
+                ns_analysis.measured_cpu_request += pod.resources.cpu_millicores_request
+                ns_analysis.measured_memory_request += pod.resources.memory_bytes_request
             ns_analysis.cpu_waste_millicores += pw.cpu_waste_millicores
             ns_analysis.memory_waste_bytes += pw.memory_waste_bytes
             ns_analysis.cpu_request_millicores += pod.resources.cpu_millicores_request
@@ -140,16 +148,20 @@ def analyze_resource_waste(
 
         ns_analysis.efficiency_score = _score_efficiency(
             ns_analysis.cpu_waste_millicores,
-            ns_analysis.cpu_request_millicores,
+            ns_analysis.measured_cpu_request,
         )
 
         report.namespaces.append(ns_analysis)
+        report.measured_pods += ns_analysis.measured_pods
+        report.measured_cpu_request += ns_analysis.measured_cpu_request
+        report.measured_memory_request += ns_analysis.measured_memory_request
         report.total_pods += ns_analysis.pod_count
         report.total_cpu_waste_millicores += ns_analysis.cpu_waste_millicores
         report.total_memory_waste_bytes += ns_analysis.memory_waste_bytes
         report.total_cpu_request_millicores += ns_analysis.cpu_request_millicores
         report.total_memory_request_bytes += ns_analysis.memory_request_bytes
 
+    report.has_real_usage = report.measured_pods > 0
     report.namespaces.sort(key=lambda n: n.cpu_waste_millicores, reverse=True)
     return report
 
@@ -158,10 +170,12 @@ def _analyze_pod(pod: PodResourceInfo) -> PodWaste:
     """Compute waste for a single pod."""
     req = pod.resources
     act = pod.actual
-    has_usage = act.cpu_millicores > 0 or act.memory_bytes > 0
+    # A measured zero is valid. Missing samples contribute only to requests.
+    if act.source is MetricSource.ESTIMATED:
+        return PodWaste(pod=pod)
 
-    cpu_waste = max(req.cpu_millicores_request - act.cpu_millicores, 0) if has_usage else req.cpu_millicores_request
-    mem_waste = max(req.memory_bytes_request - act.memory_bytes, 0) if has_usage else req.memory_bytes_request
+    cpu_waste = max(req.cpu_millicores_request - act.cpu_millicores, 0)
+    mem_waste = max(req.memory_bytes_request - act.memory_bytes, 0)
 
     cpu_ratio = cpu_waste / req.cpu_millicores_request if req.cpu_millicores_request else 0.0
     mem_ratio = mem_waste / req.memory_bytes_request if req.memory_bytes_request else 0.0
@@ -172,13 +186,13 @@ def _analyze_pod(pod: PodResourceInfo) -> PodWaste:
         memory_waste_bytes=mem_waste,
         cpu_waste_ratio=min(max(cpu_ratio, 0.0), 1.0),
         memory_waste_ratio=min(max(mem_ratio, 0.0), 1.0),
-        has_usage_data=has_usage,
+        has_usage_data=True,
     )
 
 
-def _score_efficiency(waste_cpu_millicores: float, request_cpu_millicores: float) -> float:
+def _score_efficiency(waste_cpu_millicores: float, request_cpu_millicores: float) -> float | None:
     if request_cpu_millicores <= 0:
-        return 100.0
+        return None
     used = request_cpu_millicores - waste_cpu_millicores
     score = used / request_cpu_millicores * 100
     return round(max(min(score, 100.0), 0.0), 1)

@@ -27,7 +27,7 @@ from kube_saver.analyzers.resource_waste import (
 )
 from kube_saver.collectors.k8s_client import K8sClient
 from kube_saver.collectors.runtime import RuntimeCollector
-from kube_saver.models.core import MetricSource, Recommendation, ScanResult
+from kube_saver.models.core import Recommendation, ScanResult
 from kube_saver.pricing.engine import PricingEngine
 from kube_saver.recommenders.engine import generate_recommendations
 
@@ -285,15 +285,9 @@ def notify(out_dir: str, threshold: float) -> None:
     path = write_notification(summary, output_dir=out_dir)
     click.echo(f"Daily summary: {path}")
 
-    # Request-only estimates are an upper bound, not evidence of a cost spike.
-    measured_pods = sum(
-        pw.pod.actual.source is not MetricSource.ESTIMATED
-        for ns in resource_report.namespaces
-        for pw in ns.pod_waste
-    )
     spike = (
         build_spike_alert(cost_report, threshold_monthly_usd=threshold)
-        if measured_pods == resource_report.total_pods
+        if resource_report.complete_coverage
         and resource_report.metrics_available
         and not scan.partial
         else None
@@ -302,7 +296,7 @@ def notify(out_dir: str, threshold: float) -> None:
         path = write_notification(spike, output_dir=out_dir)
         click.echo(f"Spike alert:   {path}")
     else:
-        if scan.partial or measured_pods < resource_report.total_pods:
+        if scan.partial or not resource_report.complete_coverage:
             click.echo("No spike alert (incomplete scan or runtime metrics unavailable)")
         else:
             click.echo(f"No spike alert (waste under ${threshold:.2f} threshold)")

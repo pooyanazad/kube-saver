@@ -116,7 +116,7 @@ def test_cli_analysis_does_not_recommend_from_estimates(monkeypatch) -> None:
     resource, _cost, recommendations, _scan = cli_mod._run_analysis()
 
     assert resource.metrics_available is False
-    assert resource.total_cpu_waste_millicores == 1000
+    assert resource.total_cpu_waste_millicores == 0
     assert recommendations == []
 
 
@@ -184,4 +184,23 @@ def test_notify_does_not_raise_spike_from_request_only_estimates(monkeypatch, tm
     assert not list(tmp_path.glob("spike-alert-*.md"))
     summary = next(tmp_path.glob("daily-summary-*.md")).read_text()
     assert "Metrics coverage" in summary
-    assert "upper bound" in summary
+    assert "Unused capacity: N/A" in summary
+
+
+def test_missing_metrics_report_keeps_requested_cost(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        cli_mod, "_run_analysis",
+        lambda: _analysis_result(ScanResult.success([_pod()]), measured=False),
+    )
+    html = tmp_path / "report.html"
+    data = tmp_path / "report.json"
+    result = CliRunner().invoke(cli_mod.cli, ["report", "-o", str(html), "--json", str(data)])
+    assert result.exit_code == 0
+    summary = json.loads(data.read_text())["summary"]
+    assert summary["requested_monthly_usd"] > 0
+    assert summary["unused_monthly_usd"] is None
+    assert summary["suggested_reduction_monthly_usd"] is None
+    assert summary["cpu_efficiency_percent"] is None
+    assert "0/1" in html.read_text()
+    assert "N/A" in html.read_text()
+    assert "Efficiency by Namespace" not in html.read_text()

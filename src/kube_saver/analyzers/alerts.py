@@ -27,6 +27,9 @@ def evaluate_alerts(
 ) -> list[Alert]:
     alerts: list[Alert] = []
 
+    if not resource_report.complete_coverage:
+        return []
+
     if cost_report.total_cost_waste.monthly_usd >= config.critical_monthly_usd:
         alerts.append(Alert("critical", "cluster", "all", f"Monthly waste is ${cost_report.total_cost_waste.monthly_usd:.2f}"))
     elif cost_report.total_cost_waste.monthly_usd >= config.warning_monthly_usd:

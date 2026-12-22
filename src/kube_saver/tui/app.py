@@ -83,11 +83,10 @@ class SummaryBar(Widget):
         c = d.cluster
         ns_count = len(d.resource_report.namespaces) if d.resource_report else 0
         pod_count = d.resource_report.total_pods if d.resource_report else 0
-        waste_cpu = d.resource_report.total_cpu_waste_millicores if d.resource_report else 0
-        waste_mem = d.resource_report.total_memory_waste_bytes if d.resource_report else 0
-        waste_cost = d.cost_report.total_cost_waste.monthly_usd if d.cost_report else 0
-        eff = 100 - (d.cost_report.waste_ratio * 100) if d.cost_report else 100
-        sym = _sym(d)
+        measured = d.resource_report.measured_pods if d.resource_report else 0
+        unused = _fmt_cost(d, d.cost_report.total_cost_waste.monthly_usd) if measured and d.cost_report else "N/A"
+        score = d.resource_report.overall_efficiency if d.resource_report else None
+        efficiency = f"{score:.0f}%" if score is not None else "N/A"
         # C3.2b: prominent DEGRADED banner when the pod scan was partial.
         banner = (
             " [bold yellow]⚠ DEGRADED[/bold yellow] "
@@ -97,9 +96,7 @@ class SummaryBar(Widget):
         return (
             f"{banner}{c.name} v{c.version} | "
             f"Nodes {c.node_count} | NS {ns_count} | Pods {pod_count} | "
-            f"CPU waste {waste_cpu:.0f}m | Mem waste {waste_mem / 1024**2:.0f}Mi | "
-            f"Waste {sym}{waste_cost * d.exchange_rate:.2f}/mo | "
-            f"Efficiency {eff:.0f}% "
+            f"Measured {measured}/{pod_count} | Unused/mo {unused} | CPU Efficiency {efficiency}"
         )
 
 
@@ -151,7 +148,7 @@ class Dashboard(Screen):
         elif metric_source == "metrics-server":
             metrics = "[green]metrics-server[/green]"
         else:
-            metrics = "[yellow]estimated[/yellow]"
+            metrics = "[yellow]no usage metrics[/yellow]"
         warn = " [yellow]fallback[/yellow]" if getattr(d, "warnings", []) else ""
         # C3.2b: append a degraded marker and the failed-namespace count
         # to the status line so the reason is visible without scrolling.
@@ -170,8 +167,8 @@ class Dashboard(Screen):
         table.cursor_type = "row"
         table.zebra_stripes = True
         table.add_columns(
-            "Namespace", "Pods", "CPU Waste", "Mem Waste",
-            f"Waste/{_code(self.data)}", "Efficiency", "Score"
+            "Namespace", "Measured", "CPU Waste", "Mem Waste",
+            f"Waste/{_code(self.data)}", "CPU efficiency", "Score"
         )
         self._populate_table(table)
         table.focus()
@@ -199,10 +196,12 @@ class Dashboard(Screen):
             cost = ns_costs.get(name)
             monthly = _fmt_cost(d, cost.cost_waste.monthly_usd) if cost else "$0.00"
             eff = ns.efficiency_score
-            score_bar = _bar(eff / 100)
-            eff_str = f"[{_eff_color(eff)}]{eff:.0f}%[/]"
+            score_bar = _bar(eff / 100) if eff is not None else ""
+            eff_str = f"[{_eff_color(eff)}]{eff:.0f}%[/]" if eff is not None else "N/A"
+            if not ns.measured_pods:
+                cpu_w = mem_w = monthly = "N/A"
             table.add_row(
-                name, str(ns.pod_count), cpu_w, mem_w,
+                name, f"{ns.measured_pods}/{ns.pod_count}", cpu_w, mem_w,
                 monthly, eff_str, score_bar,
                 key=name,
             )
@@ -316,15 +315,17 @@ class NamespaceDetail(Screen):
         if not ns_report:
             return f"{self.namespace} - no data"
 
+        if not ns_report.measured_pods:
+            return f"{self.namespace} | Pods: {ns_report.pod_count} | Usage: N/A"
         cpu_w = ns_report.cpu_waste_millicores
         mem_w = ns_report.memory_waste_bytes / 1024**2
         eff = ns_report.efficiency_score
         return (
             f"{self.namespace} | "
-            f"Pods: {ns_report.pod_count} | "
+            f"Measured: {ns_report.measured_pods}/{ns_report.pod_count} | "
             f"CPU waste: {cpu_w:.0f}m | "
             f"Mem waste: {mem_w:.0f}Mi | "
-            f"Efficiency: {eff:.0f}%"
+            + (f"CPU efficiency: {eff:.0f}%" if eff is not None else "CPU efficiency: N/A")
         )
 
     def on_mount(self) -> None:
@@ -357,6 +358,8 @@ class NamespaceDetail(Screen):
             mem_req = f"{pod.resources.memory_bytes_request / 1024**2:.0f}Mi"
             mem_act = f"{pod.actual.memory_bytes / 1024**2:.0f}Mi"
             mem_w = f"[red]{pw.memory_waste_bytes / 1024**2:.0f}Mi[/red]" if pw.memory_waste_bytes > 0 else "[green]0Mi[/green]"
+            if not pw.has_usage_data:
+                cpu_act = mem_act = cpu_w = mem_w = "N/A"
             restarts = f"[red]{pod.restart_count}[/red]" if pod.restart_count > 0 else "0"
             table.add_row(
                 pod.name, f"{pod.workload_kind}/{pod.workload_name}",
@@ -439,6 +442,11 @@ class PodDetail(Screen):
         d = self.data
 
         cpu_req = pod.resources.cpu_millicores_request
+        if not pw.has_usage_data:
+            return (
+                f"Requests: {cpu_req:.0f}m CPU, {pod.resources.memory_bytes_request / 1024**2:.0f}Mi memory"
+                "\nUsage and waste: N/A (missing metrics)"
+            )
         cpu_act = pod.actual.cpu_millicores
         cpu_ratio = cpu_act / cpu_req if cpu_req > 0 else 0
 
@@ -590,14 +598,14 @@ class CostDashboard(Screen):
         d = self.data
         if not d.cost_report:
             return "[yellow]No cost data available[/yellow]"
-        sym = _sym(d)
         cr = d.cost_report
+        measured = d.resource_report.measured_pods if d.resource_report else 0
+        unused = _fmt_cost(d, cr.total_cost_waste.monthly_usd) if measured else "N/A"
+        reduction = sum(rec.estimated_savings.monthly_usd for rec in d.recommendations)
+        suggested = _fmt_cost(d, reduction) if measured else "N/A"
         return (
-            f"[bold]Cost Dashboard[/bold]  │  "
-            f"Requested: {sym}{cr.total_requested_cost.monthly_usd * d.exchange_rate:.2f}/mo  │  "
-            f"Wasted: [bold red]{sym}{cr.total_cost_waste.monthly_usd * d.exchange_rate:.2f}/mo[/bold red]  │  "
-            f"Annual: {sym}{cr.total_cost_waste.yearly_usd * d.exchange_rate:.2f}  │  "
-            f"Waste ratio: [red]{cr.waste_ratio:.0%}[/red]"
+            f"[bold]Monthly estimates[/bold]  │  Requested {_fmt_cost(d, cr.total_requested_cost.monthly_usd)}"
+            f"  │  Unused {unused}  │  Suggested reduction {suggested}"
         )
 
     def _chart_text(self) -> str:
@@ -611,6 +619,8 @@ class CostDashboard(Screen):
             default=1,
         )
         for ns in d.cost_report.namespaces[:8]:
+            if not ns.measured_pods:
+                continue
             ratio = ns.cost_waste.monthly_usd / max_cost if max_cost > 0 else 0
             bar_width = 40
             filled = int(ratio * bar_width)
@@ -624,7 +634,7 @@ class CostDashboard(Screen):
         table.cursor_type = "row"
         table.zebra_stripes = True
         table.add_columns(
-            "Namespace", "Pods", "CPU Waste", "Mem Waste",
+            "Namespace", "Measured", "CPU Waste", "Mem Waste",
             "Waste/mo", "Efficiency"
         )
         d = self.data
@@ -633,18 +643,13 @@ class CostDashboard(Screen):
             return
         for ns in d.cost_report.namespaces:
             eff = ns.efficiency_score
-            ns_res = next(
-                (n for n in d.resource_report.namespaces if n.namespace.name == ns.namespace),
-                None,
-            ) if d.resource_report else None
-            pod_count = ns_res.pod_count if ns_res else 0
             table.add_row(
                 ns.namespace,
-                str(pod_count),
-                f"{ns.cpu_waste_millicores:.0f}m",
-                f"{ns.memory_waste_bytes / 1024**2:.0f}Mi",
-                f"{sym}{ns.cost_waste.monthly_usd * d.exchange_rate:.2f}",
-                f"[{_eff_color(eff)}]{eff:.0f}%[/]",
+                f"{ns.measured_pods}/{ns.pod_count}",
+                f"{ns.cpu_waste_millicores:.0f}m" if ns.measured_pods else "N/A",
+                f"{ns.memory_waste_bytes / 1024**2:.0f}Mi" if ns.measured_pods else "N/A",
+                f"{sym}{ns.cost_waste.monthly_usd * d.exchange_rate:.2f}" if ns.measured_pods else "N/A",
+                f"[{_eff_color(eff)}]{eff:.0f}%[/]" if eff is not None else "N/A",
             )
         table.focus()
 

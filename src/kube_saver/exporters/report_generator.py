@@ -11,7 +11,7 @@ from html import escape
 
 from kube_saver.analyzers.cost_waste import CostWasteReport, NamespaceCostAnalysis
 from kube_saver.analyzers.resource_waste import ResourceWasteReport
-from kube_saver.models.core import MetricSource, Recommendation
+from kube_saver.models.core import Recommendation
 
 
 @dataclass
@@ -52,8 +52,10 @@ def _efficiency_chart(namespaces: list[NamespaceCostAnalysis]) -> str:
     if not namespaces:
         return ""
     rows: list[str] = []
-    for ns in sorted(namespaces, key=lambda n: n.efficiency_score):
+    for ns in sorted(namespaces, key=lambda n: n.efficiency_score or 0):
         score = ns.efficiency_score
+        if score is None:
+            continue
         color = "#22c55e" if score >= 80 else "#f59e0b" if score >= 50 else "#ef4444"
         rows.append(
             f'<div class="bar-row">'
@@ -121,24 +123,21 @@ def generate_html_report(
         )
         for rec in recommendations
     )
-    ns_table_rows = "".join(
-        (
-            "<tr>"
-            f"<td>{escape(ns.namespace)}</td>"
-            f"<td>${ns.cost_waste.monthly_usd:.2f}</td>"
-            f"<td>{ns.efficiency_score:.1f}%</td>"
-            "</tr>"
+    rows = []
+    for ns in cost_report.namespaces:
+        amount = f"${ns.cost_waste.monthly_usd:.2f}" if ns.measured_pods else "N/A"
+        efficiency = f"{ns.efficiency_score:.1f}%" if ns.efficiency_score is not None else "N/A"
+        rows.append(
+            f"<tr><td>{escape(ns.namespace)}</td><td>{ns.measured_pods}/{ns.pod_count}</td>"
+            f"<td>{amount}</td><td>{efficiency}</td></tr>"
         )
-        for ns in cost_report.namespaces
-    )
-    waste_chart = _ns_bar_chart(cost_report.namespaces)
+    ns_table_rows = "".join(rows)
+    waste_chart = _ns_bar_chart([ns for ns in cost_report.namespaces if ns.measured_pods])
     eff_chart = _efficiency_chart(cost_report.namespaces)
-
-    measured_pods = sum(
-        pw.pod.actual.source is not MetricSource.ESTIMATED
-        for ns in resource_report.namespaces
-        for pw in ns.pod_waste
-    )
+    measured_pods = resource_report.measured_pods
+    unused = f"${cost_report.total_cost_waste.monthly_usd:.2f}" if measured_pods else "N/A"
+    reduction = sum(rec.estimated_savings.monthly_usd for rec in recommendations)
+    suggested = f"${reduction:.2f}" if measured_pods else "N/A"
     notices: list[str] = []
     if degraded_errors:
         notices.append(
@@ -148,13 +147,12 @@ def generate_html_report(
         )
     if resource_report.total_pods and measured_pods == 0:
         notices.append(
-            "Runtime metrics unavailable. Waste figures use requested capacity "
-            "as an upper bound; they are not measured savings."
+            "Runtime metrics unavailable. Only requested capacity can be priced."
         )
     elif measured_pods < resource_report.total_pods:
         notices.append(
             f"Runtime metrics cover {measured_pods} of {resource_report.total_pods} pods. "
-            "Figures for the other pods use requested capacity as an upper bound."
+            "Unmeasured pods are excluded from waste and efficiency."
         )
     notice_html = "".join(
         f'<div class="notice" role="note">{escape(message)}</div>'
@@ -185,17 +183,17 @@ def generate_html_report(
 <p>Estimated monthly cost of requested resources unused at the time of this scan. Pricing is a model, not a cloud bill.</p>
 {notice_html}
 <div class="summary">
-  <div class="card"><strong>Total pods</strong><span class="val">{resource_report.total_pods}</span></div>
-  <div class="card"><strong>CPU waste</strong><span class="val">{resource_report.total_cpu_waste_millicores:.0f}m</span></div>
-  <div class="card"><strong>Memory waste</strong><span class="val">{resource_report.total_memory_waste_bytes // 1024**2}Mi</span></div>
-  <div class="card"><strong>Estimated monthly waste</strong><span class="val">${cost_report.total_cost_waste.monthly_usd:.2f}</span></div>
+  <div class="card"><strong>Pods measured</strong><span class="val">{measured_pods}/{resource_report.total_pods}</span></div>
+  <div class="card"><strong>Requested / month</strong><span class="val">${cost_report.total_requested_cost.monthly_usd:.2f}</span></div>
+  <div class="card"><strong>Unused / month</strong><span class="val">{unused}</span></div>
+  <div class="card"><strong>Suggested reduction / month</strong><span class="val">{suggested}</span></div>
 </div>
 
 {charts_html}
 
 <h2>Namespace Breakdown</h2>
 <table>
-<thead><tr><th>Namespace</th><th>Monthly waste (USD)</th><th>Efficiency</th></tr></thead>
+<thead><tr><th>Namespace</th><th>Pods measured</th><th>Monthly waste (USD)</th><th>CPU efficiency</th></tr></thead>
 <tbody>{ns_table_rows}</tbody>
 </table>
 

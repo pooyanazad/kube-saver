@@ -114,7 +114,7 @@ class RuntimeCollector:
         result.source = MetricSource.ESTIMATED
         result.metrics_available = False
         result.used_fallback = True
-        result.warnings.append("metrics-server unavailable; using estimated zero-usage data")
+        result.warnings.append("No usable metrics. Reporting requests only.")
         for pod in pods:
             pod.actual = ActualUsage(source=MetricSource.ESTIMATED)
             key = f"{pod.namespace}/{pod.name}"
