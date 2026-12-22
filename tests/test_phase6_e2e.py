@@ -110,7 +110,7 @@ class TestEndToEndWorkflow:
         assert result.used_fallback is True
         assert result.warnings
         assert resource.has_real_usage is False
-        assert resource.total_cpu_waste_millicores == 1000
+        assert resource.total_cpu_waste_millicores == 0
 
     def test_scale_with_many_pods(self) -> None:
         namespaces = [NamespaceInfo(name="bulk")]

@@ -58,12 +58,14 @@ def test_resource_waste_basic_analysis() -> None:
     assert report.namespaces[0].deployments[0].name == "api"
 
 
-def test_resource_waste_no_usage_falls_back_to_request() -> None:
+def test_resource_waste_missing_usage_counts_requests_only() -> None:
     pod = _make_pod("worker-1", "jobs", cpu_req=500, cpu_act=0, mem_req=200 * 1024**2, mem_act=0)
     pod.actual = ActualUsage(source=MetricSource.ESTIMATED)
     report = analyze_resource_waste([NamespaceInfo(name="jobs")], [pod], metrics_available=False)
-    assert report.total_cpu_waste_millicores == 500
-    assert report.total_memory_waste_bytes == 200 * 1024**2
+    assert report.total_cpu_request_millicores == 500
+    assert report.total_cpu_waste_millicores == 0
+    assert report.total_memory_request_bytes == 200 * 1024**2
+    assert report.total_memory_waste_bytes == 0
     assert report.has_real_usage is False
 
 
@@ -95,3 +97,28 @@ def test_alerts_trigger_on_high_waste() -> None:
     cost = analyze_cost_waste(resource, pricing)
     alerts = evaluate_alerts(resource, cost, AlertConfig(warning_monthly_usd=0.01, warning_waste_ratio=0.1))
     assert any(a.level in {"warning", "critical"} for a in alerts)
+
+
+def test_missing_samples_do_not_change_efficiency_or_trigger_alerts() -> None:
+    measured = _make_pod("api", "jobs", cpu_act=200)
+    unknown = _make_pod("worker", "jobs")
+    unknown.actual = ActualUsage()
+    report = analyze_resource_waste([NamespaceInfo("jobs")], [measured, unknown], True)
+    cost = analyze_cost_waste(report, PricingEngine())
+    assert report.total_cpu_request_millicores == 2000
+    assert report.total_cpu_waste_millicores == 800
+    assert report.measured_pods == 1
+    assert report.overall_efficiency == report.namespaces[0].efficiency_score == 20
+    assert cost.total_requested_cost.monthly_usd == 2 * cost.measured_requested_cost.monthly_usd
+    assert cost.waste_ratio > 0.79
+    assert evaluate_alerts(report, cost, AlertConfig(warning_monthly_usd=0)) == []
+
+
+def test_measured_zero_counts_as_a_sample() -> None:
+    pod = _make_pod("api", "jobs", cpu_act=0, mem_act=0)
+    report = analyze_resource_waste([NamespaceInfo("jobs")], [pod], True)
+    assert report.complete_coverage
+    assert report.has_real_usage
+    assert report.overall_efficiency == 0
+    assert report.total_cpu_waste_millicores == 1000
+    assert evaluate_alerts(report, analyze_cost_waste(report, PricingEngine()), AlertConfig())

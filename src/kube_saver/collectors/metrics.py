@@ -4,8 +4,7 @@ Queries the Kubernetes Metrics API (metrics-server) to populate actual
 CPU/memory usage on ``PodResourceInfo`` objects.
 
 Falls back gracefully when metrics-server is unavailable: pods keep
-``MetricSource.ESTIMATED`` and zero actual usage, so waste calculations
-still run (they will just report all requests as "wasted").
+``MetricSource.ESTIMATED`` and are omitted from measured waste.
 """
 
 from __future__ import annotations

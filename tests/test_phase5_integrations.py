@@ -34,6 +34,7 @@ def _resource_report() -> ResourceWasteReport:
         total_cpu_waste_millicores=1200,
         total_memory_waste_bytes=512 * 1024**2,
         total_pods=2,
+        measured_pods=2,
         metrics_available=True,
         has_real_usage=True,
     )
@@ -49,6 +50,8 @@ def _cost_report(monthly: float = 123.45) -> CostWasteReport:
                 cpu_waste_millicores=1200,
                 memory_waste_bytes=512 * 1024**2,
                 efficiency_score=40.0,
+                measured_pods=2,
+                pod_count=2,
             )
         ],
     )

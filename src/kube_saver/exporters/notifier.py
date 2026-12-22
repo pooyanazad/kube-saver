@@ -13,7 +13,6 @@ from pathlib import Path
 
 from kube_saver.analyzers.cost_waste import CostWasteReport
 from kube_saver.analyzers.resource_waste import ResourceWasteReport
-from kube_saver.models.core import MetricSource
 
 
 @dataclass
@@ -69,14 +68,15 @@ def build_daily_summary(
     lines.append(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
     lines.append("## Overview\n")
     lines.append(f"- Pods analysed: {resource_report.total_pods}")
-    lines.append(f"- CPU waste: {resource_report.total_cpu_waste_millicores:.0f} millicores")
-    lines.append(f"- Memory waste: {resource_report.total_memory_waste_bytes // 1024**2} Mi")
-    lines.append(f"- Monthly cost waste: ${cost_report.total_cost_waste.monthly_usd:.2f}\n")
-    measured_pods = sum(
-        pw.pod.actual.source is not MetricSource.ESTIMATED
-        for ns in resource_report.namespaces
-        for pw in ns.pod_waste
-    )
+    lines.append(f"- Requested capacity: ${cost_report.total_requested_cost.monthly_usd:.2f}/month")
+    measured_pods = resource_report.measured_pods
+    lines.append(f"- **Metrics coverage:** {measured_pods}/{resource_report.total_pods} pods")
+    if measured_pods:
+        lines.append(f"- CPU waste: {resource_report.total_cpu_waste_millicores:.0f} millicores")
+        lines.append(f"- Memory waste: {resource_report.total_memory_waste_bytes // 1024**2} Mi")
+        lines.append(f"- Monthly cost waste: ${cost_report.total_cost_waste.monthly_usd:.2f}\n")
+    else:
+        lines.append("- Unused capacity: N/A\n")
     if degraded_errors:
         lines.append(
             "**Incomplete scan:** Some namespaces could not be read; totals exclude them. "
@@ -84,16 +84,15 @@ def build_daily_summary(
             + "\n"
         )
     if resource_report.total_pods and measured_pods < resource_report.total_pods:
-        lines.append(
-            f"**Metrics coverage:** {measured_pods}/{resource_report.total_pods} pods. "
-            "Unmeasured pods use requested capacity as an upper bound, not measured savings.\n"
-        )
+        lines.append("Unmeasured pods are excluded from waste and efficiency.\n")
     if cost_report.namespaces:
         lines.append("## Namespace Breakdown\n")
         lines.append("| Namespace | Monthly Waste ($) | Efficiency % |")
         lines.append("|-----------|------------------|-------------|")
         for ns in cost_report.namespaces:
-            lines.append(f"| {ns.namespace} | {ns.cost_waste.monthly_usd:.2f} | {ns.efficiency_score:.1f} |")
+            amount = f"{ns.cost_waste.monthly_usd:.2f}" if ns.measured_pods else "N/A"
+            efficiency = f"{ns.efficiency_score:.1f}" if ns.efficiency_score is not None else "N/A"
+            lines.append(f"| {ns.namespace} | {amount} | {efficiency} |")
     text = "\n".join(lines)
     return NotificationMessage(title=title, text=text, filename="daily-summary.md")
 

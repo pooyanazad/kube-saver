@@ -52,6 +52,18 @@ def build_json_report(
         "cost_report": _convert(cost_report),
         "recommendations": [_convert(rec) for rec in recommendations],
     }
+    if resource_report and cost_report:
+        measured = resource_report.measured_pods
+        payload["summary"] = {
+            "measured_pods": measured,
+            "total_pods": resource_report.total_pods,
+            "cpu_efficiency_percent": resource_report.overall_efficiency,
+            "requested_monthly_usd": cost_report.total_requested_cost.monthly_usd,
+            "unused_monthly_usd": cost_report.total_cost_waste.monthly_usd if measured else None,
+            "suggested_reduction_monthly_usd": sum(
+                rec.estimated_savings.monthly_usd for rec in recommendations
+            ) if measured else None,
+        }
     if degraded is not None:
         payload["degraded"] = bool(degraded)
         payload["degraded_errors"] = list(degraded_errors or [])
