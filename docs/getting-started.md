@@ -28,6 +28,13 @@ kube-saver version
 The version command prints the installed release. To upgrade an existing
 installation in the active environment, run `python -m pip install --upgrade kube-saver`.
 
+### Try the dashboard offline
+
+Run `kube-saver demo`. Press **Enter** on `shop` and again on `checkout-0`.
+Compare its CPU request with the reading. Press **Esc** twice and **3** to
+see one CPU suggestion covering all three replicas. The importer in `staging`
+has no sample, so you won't see a recommendation for it. Press **q** to quit.
+
 ### Install a release wheel
 
 Alternatively, download a wheel from the selected
@@ -153,7 +160,8 @@ If you want a TUI session:
 kube-saver
 ```
 
-If metrics-server is unavailable, the cost figures represent an upper bound based on requests. They are not measured savings, and no right-sizing recommendations or spike alert is issued from those estimates.
+If metrics-server is unavailable, kube-saver prices requests and shows
+`N/A` for unused capacity. Alerts require complete coverage.
 
 If you want a PR-ready plan:
 

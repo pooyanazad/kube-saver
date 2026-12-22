@@ -23,6 +23,8 @@ from kube_saver.models.core import (
     ClusterInfo,
     Currency,
     MetricSource,
+    NamespaceInfo,
+    PodResourceInfo,
     Recommendation,
 )
 from kube_saver.pricing.engine import PricingEngine
@@ -35,6 +37,7 @@ logger = logging.getLogger(__name__)
 class TUIData:
     """All pre-computed data for the TUI screens."""
 
+    demo: bool = False
     connected: bool = False
     error: str | None = None
     cluster: ClusterInfo | None = None
@@ -112,6 +115,16 @@ def load_data(config: KubeSaverConfig) -> TUIData:
     data.metric_source = runtime_result.source
     data.warnings.extend(runtime_result.warnings)
 
+    return analyze_snapshot(config, data, namespaces, pods)
+
+
+def analyze_snapshot(
+    config: KubeSaverConfig,
+    data: TUIData,
+    namespaces: list[NamespaceInfo],
+    pods: list[PodResourceInfo],
+) -> TUIData:
+    """Use the same analysis for the live dashboard and offline demo."""
     try:
         data.resource_report = analyze_resource_waste(
             namespaces, pods, data.metrics_available

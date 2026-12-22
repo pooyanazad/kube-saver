@@ -3,6 +3,7 @@
 Subcommands::
 
     kube-saver              Launch the TUI dashboard (default).
+    kube-saver demo         Explore the dashboard with sample data.
     kube-saver report       Generate self-contained HTML report.
     kube-saver pr-plan      Generate local PR plan files.
     kube-saver notify       Write daily summary + spike alert files.
@@ -198,6 +199,14 @@ def cli(ctx: click.Context) -> None:
 
 
 # ── TUI (default) ────────────────────────────────────────────────────────
+
+
+@cli.command()
+def demo() -> None:
+    """Explore a sample cluster offline, without credentials."""
+    from kube_saver.tui.app import KubeSaverApp
+
+    KubeSaverApp(demo=True).run()
 
 
 @cli.command()

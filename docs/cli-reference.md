@@ -32,6 +32,11 @@ Key bindings inside the TUI:
 | `r` | Refresh data |
 | `q` | Quit |
 
+### `kube-saver demo`
+
+Explore the same dashboard with a fixed set of sample workloads.
+Refresh reloads the sample. No credentials or network connection are needed.
+
 ### `kube-saver report`
 
 Generate a self-contained HTML executive report.
@@ -44,6 +49,12 @@ kube-saver report -o cost-report.html
 |---|---|
 | `-o, --output PATH` | Output HTML file path (default: `kube-saver-report.html`) |
 | `--json PATH` | Also write a JSON summary alongside the HTML |
+
+The JSON `summary` gives the measured and total pod counts, CPU efficiency,
+and monthly estimates for requests, unused capacity and suggested reductions.
+Without readings, unused capacity and suggested reductions are `null`.
+Raw numeric totals sum measured pods only for waste. Check `has_usage_data`
+before interpreting zeros on individual pods. Efficiency needs a measured CPU request.
 
 A completely failed pod scan exits with code 4 and writes no report. A partial scan writes a report with a warning and marks the JSON as degraded.
 
