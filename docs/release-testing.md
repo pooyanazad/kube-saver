@@ -30,10 +30,10 @@ Use any of:
 - `k3d cluster create kube-saver-test`
 - Docker Desktop's built-in cluster
 
-Install the reviewed 2.0.0 source commit (requires Git):
+Set `RELEASE_SHA` to the full commit ID under review. To install from source with Git, run
 
 ```bash
-python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@b2f0fdfc54fb13621c602373b7a5b91a8d483c3f"
+python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@${RELEASE_SHA:?Set RELEASE_SHA first}"
 ```
 
 Or test the wheel directly:
@@ -84,7 +84,7 @@ kubectl get nodes
 Install the same reviewed source commit, then check cluster access:
 
 ```bash
-python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@b2f0fdfc54fb13621c602373b7a5b91a8d483c3f"
+python -m pip install "git+https://github.com/pooyanazad/kube-saver.git@${RELEASE_SHA:?Set RELEASE_SHA first}"
 kube-saver doctor
 ```
 
@@ -113,24 +113,27 @@ in production accidentally.
 This is the most likely place for surprises. Real users do not run as
 cluster-admin, so we should not either.
 
-Use `manifests/namespace-scoped-rbac.yaml` with `MY-NAMESPACE` replaced by the test namespace. Set the same name under `namespace_filter` in `.kube-saver.yaml`. Apply it locally on `kind`:
+Set `TEST_NAMESPACE` to an existing namespace in the disposable kind cluster.
+Put the same name under `namespace_filter` in `.kube-saver.yaml`. Check the
+current context before applying the example Role.
 
 ```bash
-kubectl apply -f manifests/namespace-scoped-rbac.yaml
-kubectl create token kube-saver -n MY-NAMESPACE > /tmp/kube-saver-token
+test_dir=$(mktemp -d)
+sed "s/MY-NAMESPACE/${TEST_NAMESPACE:?Set TEST_NAMESPACE first}/g" manifests/namespace-scoped-rbac.yaml | kubectl apply -f -
+kubectl create token kube-saver -n "$TEST_NAMESPACE" > "$test_dir/token"
 ```
 
 Use the restricted context:
 
-Create `/tmp/restricted.kubeconfig` with the cluster endpoint and trusted CA, a
-user that reads `/tmp/kube-saver-token` through `tokenFile`, and a current context
+Create `restricted.kubeconfig` in the same private directory with the cluster endpoint and trusted CA, a
+user that reads the absolute path to the new token through `tokenFile`, and a current context
 selecting that user. Do not retain administrator credentials in this file.
 Tokens expire; generate a fresh one when needed. This file must exist before the
 commands below; recording a mocked RBAC test is not a live Role test.
 
 ```bash
-KUBECONFIG=/tmp/restricted.kubeconfig kube-saver doctor
-KUBECONFIG=/tmp/restricted.kubeconfig ./scripts/verify-install.sh
+KUBECONFIG="$test_dir/restricted.kubeconfig" kube-saver doctor
+KUBECONFIG="$test_dir/restricted.kubeconfig" ./scripts/verify-install.sh
 ```
 
 What to confirm:

@@ -6,9 +6,38 @@ description: Inspect recorded source revisions, Python checks, wheel smoke tests
 
 # Dated support evidence
 
-Evidence reviewed on **2026-10-08 and 2026-10-09 UTC**. These records describe the tested
-commit, not every future release or platform. Logs may expire; retain sanitized
-artifacts when conducting future tests.
+## 2.1.0 verification on 2026-12-22 UTC
+
+The [merged revision](https://github.com/pooyanazad/kube-saver/commit/3b4865e952971df3d702e75bd4b91bc8a43ee660)
+passed [CI](https://github.com/pooyanazad/kube-saver/actions/runs/51048843173)
+on Python 3.10, 3.11 and 3.12. This included wheel installation, version and
+checksum checks, and a Docker report against kind. The packaged README and
+Python modules matched the checkout.
+
+A separate run used the installed wheel on Ubuntu 26.04, x86_64 under WSL2,
+Python 3.12.16, Docker Desktop, kind 0.30.0 and Kubernetes 1.34.0. The suite
+passed 582 tests locally. Ruff, mypy and the [documentation checks](https://github.com/pooyanazad/kube-saver/actions/runs/51048843160)
+also passed.
+
+| Check | Observed result |
+|---|---|
+| Before installing metrics-server | `report` exited 0 with 0/3 readings. Requested cost was available, unused cost was null and there were no suggestions. |
+| With metrics-server 0.8.0 | `scripts/verify-install.sh` passed 12 checks as the kind administrator and again under a namespace Role. |
+| Namespace Role | A service account with the repository's example Role and `namespace_filter: [shop]` passed `doctor`. The two checkout replicas both had readings. `report` and `pr-plan` exited 0. |
+| Access denied | The same account targeting an unauthorized namespace got exit 4 from `report`. No HTML was written. |
+| History | `collect --once` and `report --period 1d` exited 0. One sample gave insufficient coverage and no suggestions. |
+| Interface | Both the offline demo and live dashboard opened pod details and recommendations. Chromium rendered the offline HTML reports. |
+
+The idle test Deployment requested 500m CPU and 512Mi per replica. The
+snapshot suggested 250m and 256Mi per replica. No patch was applied.
+We tested peak sizing with controlled timestamps and readings. This run
+did not measure a week of production load or a change in cloud charges.
+No managed test cluster was available.
+
+## Earlier verification
+
+The following records cover the stated revisions and dates. For current
+installation options, see [Getting started](getting-started.md).
 
 ## 2.0.0 main: b2f0fdf — 2026-10-09 UTC
 
@@ -108,9 +137,8 @@ Ruff, and mypy. This verifies source compatibility, not a live combined release.
 No measured workload sizing, load history, or managed-cluster evidence was
 added by this review. The live kind smoke remains estimate-mode evidence.
 
-## Still unverified
+## Remaining gaps
 
-No live evidence was collected for macOS, ARM64, Windows/WSL2, alternate
-container runtimes, managed-cloud clusters, live restricted Roles, measured
-workload recommendations, or historical load safety. Prior unsupported test
-claims have been removed from the [support matrix](support-matrix.md).
+Managed-cloud deployments, native Windows, macOS, ARM64, other container
+runtimes and sizing under representative production load still need live
+verification. See the [support matrix](support-matrix.md).

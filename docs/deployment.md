@@ -131,7 +131,7 @@ an existing file.
 
 Set up Python 3.10 or later with `actions/setup-python`. This example installs
 kube-saver from [PyPI](https://pypi.org/project/kube-saver/). For reproducible
-CI builds, pin the version you have tested, for example `kube-saver==2.0.0`.
+CI builds, pin the version you have tested, for example `kube-saver==2.1.0`.
 
 Store the kubeconfig contents in the `KUBECONFIG` secret. The first step writes
 those contents to a file and sets `KUBECONFIG` to its path for subsequent steps.
