@@ -11,6 +11,7 @@ from html import escape
 
 from kube_saver.analyzers.cost_waste import CostWasteReport, NamespaceCostAnalysis
 from kube_saver.analyzers.resource_waste import ResourceWasteReport
+from kube_saver.history import BUCKETS, Distribution, History
 from kube_saver.models.core import Recommendation
 
 
@@ -93,12 +94,47 @@ th{background:#f3f4f6;position:sticky;top:0}
 """
 
 
+def _history_table(history: History | None) -> str:
+    if not history or not history.period:
+        return ""
+
+    def cells(stats: Distribution | None, unit: int) -> str:
+        if not stats:
+            return '<td colspan="4">N/A</td>'
+        values = (stats.average, stats.p95, stats.p99, stats.peak)
+        return "".join(f"<td>{value / unit:.1f}</td>" for value in values)
+
+    rows = []
+    for item in history.workloads or []:
+        target = escape(f"{item.namespace}/{item.kind}/{item.workload}")
+        for resource, stats, unit in (
+            ("CPU (m)", item.cpu_millicores, 1),
+            ("Memory (Mi)", item.memory_bytes, 1024**2),
+        ):
+            rows.append(
+                f"<tr><td>{target}</td><td>{resource}</td><td>{item.samples}</td>"
+                f"<td>{item.span_seconds / 3600:.1f}h</td>"
+                f"<td>{item.covered_buckets}/{BUCKETS} ({item.confidence})</td>"
+                f"{cells(stats, unit)}</tr>"
+            )
+    return (
+        f"<h2>Usage history over {history.period / 3600:g} hours</h2>"
+        "<p>Each sample records the busiest replica for each resource. Sizing uses the higher "
+        "of current usage and the observed peak. Insufficient coverage blocks suggestions. "
+        "Costs and unused capacity above reflect the live scan.</p>"
+        "<table><thead><tr><th>Workload</th><th>Resource</th><th>Samples</th>"
+        "<th>Span</th><th>Coverage</th><th>Mean</th><th>P95</th><th>P99</th>"
+        "<th>Peak</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+    )
+
+
 def generate_html_report(
     resource_report: ResourceWasteReport,
     cost_report: CostWasteReport,
     recommendations: list[Recommendation],
     *,
     degraded_errors: list[str] | None = None,
+    history: History | None = None,
 ) -> HtmlReportResult:
     """Generate a self-contained HTML report with charts.
 
@@ -119,6 +155,7 @@ def generate_html_report(
             f"<td>{escape(rec.resource_type)}</td>"
             f"<td>{escape(rec.current_value)}</td>"
             f"<td>{escape(rec.suggested_value)}</td>"
+            f"<td>{escape(rec.reason)}</td>"
             "</tr>"
         )
         for rec in recommendations
@@ -197,9 +234,10 @@ def generate_html_report(
 <tbody>{ns_table_rows}</tbody>
 </table>
 
+{_history_table(history)}
 <h2>Recommendations ({len(recommendations)})</h2>
 <table>
-<thead><tr><th>Namespace</th><th>Kind</th><th>Name</th><th>Resource</th><th>Current</th><th>Suggested</th></tr></thead>
+<thead><tr><th>Namespace</th><th>Kind</th><th>Name</th><th>Resource</th><th>Current</th><th>Suggested</th><th>Reason</th></tr></thead>
 <tbody>{rec_rows}</tbody>
 </table>
 </body>

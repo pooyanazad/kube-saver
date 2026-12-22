@@ -41,6 +41,7 @@ def generate_pr_plan(
     recommendations: list[Recommendation],
     *,
     branch_prefix: str = "kube-saver",
+    period: str | None = None,
 ) -> PullRequestPlan:
     """Generate a local PR plan from *recommendations*.
 
@@ -52,6 +53,7 @@ def generate_pr_plan(
     lines: list[str] = [
         "## Summary\n",
         f"- Recommendations: {len(recommendations)}\n",
+        f"- Sizing window: {period or 'current snapshot'}\n",
         "## Before / After\n",
     ]
     for rec in recommendations:
@@ -59,6 +61,8 @@ def generate_pr_plan(
             f"- **{rec.target_namespace}/{rec.target_kind}/{rec.target_name}**"
             f" `{rec.resource_type}`: {rec.current_value} \u2192 {rec.suggested_value}"
         )
+        if period:
+            lines.append(f"  - {rec.confidence} coverage. {rec.reason}")
     lines.extend([
         "\n## Safety\n",
         "- All suggestions are derived from actual resource waste analysis.",

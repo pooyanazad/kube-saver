@@ -21,8 +21,9 @@ ls ./pr-files
 ```
 
 Read `summary.md`, `review.txt`, `README.md`, and `apply-patches.sh`. Plans may
-include low, medium, and high confidence candidates. Confidence is a
-utilization-ratio heuristic; it is not evidence of historical coverage.
+include low, medium, and high confidence candidates. Snapshot confidence describes utilization. After collecting data, use
+`kube-saver pr-plan --period 7d -d ./pr-files` to account for peaks.
+Confidence then describes [sample coverage](cli-reference.md#usage-history).
 Empty plans can be valid: estimated samples, sidecars, exclusions, differing
 sibling requests, or insufficient reducible waste can suppress candidates.
 See [recommendation safety](safety.md) before accepting any value.

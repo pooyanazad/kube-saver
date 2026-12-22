@@ -1,6 +1,17 @@
 # Changelog
 
-## 2.0.1 (unreleased)
+## 2.1.0 (2026-12-22)
+
+- Try the dashboard offline with `kube-saver demo`. Enter now opens namespace
+  and pod details, and the selected suggestion shows its full explanation.
+- Missing readings no longer count as waste. Check the measured pod count
+  before comparing estimates. CPU efficiency can now be null, and JSON
+  includes a summary with nullable estimates. Alerts require complete coverage.
+- Save local usage with `kube-saver collect`. Use `--period 7d` on reports or
+  plans to account for peaks. Reports include averages, P95, P99 and sample
+  coverage. Sparse history blocks recommendations.
+
+## 2.0.1 (2026-12-17)
 
 - Install the CLI directly from PyPI. The package description and the Pages
   guide now use the same command and include a version check.

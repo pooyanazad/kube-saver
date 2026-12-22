@@ -1,3 +1,3 @@
 """Single source of truth for kube-saver package version."""
 
-VERSION = "2.0.1"
+VERSION = "2.1.0"

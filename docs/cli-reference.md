@@ -37,6 +37,49 @@ Key bindings inside the TUI:
 Explore the same dashboard with a fixed set of sample workloads.
 Refresh reloads the sample. No credentials or network connection are needed.
 
+### Usage history
+
+Run `kube-saver collect --interval 5m` in the foreground. Stop with Ctrl+C.
+Use `kube-saver collect --once` for one scheduled scan. The default delay is
+five minutes after each scan. Intervals range from 15s to 1d. A failed or
+partial pod scan stops collection with a nonzero exit code.
+
+After collecting through a representative week, use the same cluster context.
+
+```bash
+kube-saver report --period 7d -o week.html --json week.json
+kube-saver pr-plan --period 7d -d ./review
+```
+
+Both commands still read the cluster. Without `--period` they use a snapshot.
+The period accepts whole seconds, minutes, hours or days from 1h to 30d.
+A partial pod listing aborts a historical review. Missing readings block
+suggestions for the affected workload.
+
+**Storage.** All three commands accept `--database PATH` for a local SQLite
+file. The default is `~/.kube-saver/history.db`. Collection removes samples
+older than 30 days. Each record contains a context and API endpoint fingerprint,
+namespace, controller kind and name, container name, timestamp, CPU and memory.
+Protect the file as cluster data. Use a fresh file if you reuse an endpoint and
+context for a new cluster, or recreate an unrelated workload under the same name.
+
+**Samples.** Each scan keeps the highest CPU and highest memory reading among
+the observed replicas of each single-container workload. All replicas need
+readings. Duplicate timestamps count once. JSON `history.workloads` reports
+sample count, span in seconds, coverage and distributions in millicores and
+bytes. P95 and P99 use nearest rank. HTML displays memory in MiB.
+
+**Coverage.** Split the requested period into 24 equal parts. At least 24
+samples must cover 20 parts including the first and last. With less data
+the report shows insufficient coverage and skips that workload. Covering
+all 24 parts with at least 100 samples earns high coverage. Other eligible
+workloads get medium coverage. These thresholds describe sampling, not
+statistical certainty.
+
+**Sizing.** The higher of the live reading and the stored peak for each
+resource goes through the usual headroom, floors and exclusions. Requests
+and unused capacity still reflect the live scan. The TUI uses snapshots.
+
 ### `kube-saver report`
 
 Generate a self-contained HTML executive report.
