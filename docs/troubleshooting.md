@@ -10,7 +10,7 @@ Common issues and how to fix them. If something is missing here, open an issue.
 
 ---
 
-## TUI opens but all values show as estimates
+## Dashboard shows no usage metrics
 
 **Cause:** metrics-server is unavailable, so kube-saver fell back to request-based estimates.
 
@@ -118,16 +118,11 @@ floors are 100m, 128Mi, and half of current requests. It does not model historic
 
 ---
 
-## Report shows 0% efficiency for all namespaces
+## Some pods show N/A
 
-**Cause:** Missing or stale samples are represented as estimated zero usage.
-A 0% efficiency label can therefore mean missing telemetry, rather than idle
-workloads. No minimum-request condition is needed for this fallback.
-
-**What to do:**
-
-- Install metrics-server (see above) to get real usage data.
-- With estimates-only mode, efficiency is always 0% because there is no measured usage to compare against. This is expected behavior, not a bug.
+Check the measured pod count. Missing or stale readings are excluded from
+waste and efficiency. Check `kubectl top pods -n <namespace>` and the Metrics
+API permissions for that namespace. CPU efficiency also needs a CPU request.
 
 ---
 

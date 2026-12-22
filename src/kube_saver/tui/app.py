@@ -60,10 +60,9 @@ class SummaryBar(Widget):
 
     DEFAULT_CSS = """
     SummaryBar {
-        height: 3;
+        height: 2;
         padding: 0 1;
         background: $surface;
-        dock: top;
     }
     """
 
@@ -106,7 +105,7 @@ class Dashboard(Screen):
     """Main dashboard — cluster summary, namespace table, alerts."""
 
     BINDINGS = [
-        Binding("enter", "drill_down", "Namespace detail"),
+        Binding("enter", "drill_down", "Namespace detail", priority=True),
         Binding("r", "refresh", "Refresh"),
         Binding("2", "show_cost", "Cost view"),
         Binding("3", "show_recs", "Recommendations"),
@@ -118,7 +117,7 @@ class Dashboard(Screen):
     CSS = """
     Dashboard > DataTable { height: 1fr; }
     Dashboard > Static#alerts { height: auto; max-height: 5; padding: 0 1; }
-    Dashboard > Static#status { height: 1; dock: bottom; padding: 0 1; background: $surface; }
+    Dashboard > Static#status { height: 1; padding: 0 1; background: $surface; }
     Dashboard > Static#search_bar { height: 1; dock: top; padding: 0 1; display: none; }
     Dashboard > Static#search_bar.show { display: block; }
     """
@@ -129,7 +128,7 @@ class Dashboard(Screen):
         self._filter: str = ""
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield SummaryBar(self.data)
         yield Static("", id="search_bar")
         with Container(id="table_container"):
@@ -140,6 +139,8 @@ class Dashboard(Screen):
 
     def _status_text(self) -> str:
         d = self.data
+        if d.demo:
+            return "  [bold cyan]DEMO[/]  │  Sample data  │  Offline  │  Enter to explore a namespace"
         ts = d.loaded_at.strftime("%H:%M:%S") if d.loaded_at else "never"
         conn = "[green]connected[/green]" if d.connected else "[red]disconnected[/red]"
         metric_source = d.metric_source.value if hasattr(d, "metric_source") else "estimated"
@@ -233,7 +234,7 @@ class Dashboard(Screen):
         if table.cursor_row is not None and table.cursor_coordinate is not None:
             row_idx = table.cursor_coordinate.row
             if row_idx < len(table.rows):
-                ns_name = list(table.rows.keys())[row_idx]
+                ns_name = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
                 self.app.push_screen(NamespaceDetail(self.data, ns_name))
 
     def action_show_cost(self) -> None:
@@ -281,7 +282,7 @@ class NamespaceDetail(Screen):
     """Drill-down view for a single namespace."""
 
     BINDINGS = [
-        Binding("enter", "drill_pod", "Pod detail"),
+        Binding("enter", "drill_pod", "Pod detail", priority=True),
         Binding("escape", "go_back", "Back"),
         Binding("r", "refresh", "Refresh"),
     ]
@@ -298,7 +299,7 @@ class NamespaceDetail(Screen):
         self.namespace = namespace
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield Static(self._header_text(), id="ns_header")
         yield DataTable(id="pod_table")
         yield Static("  [dim]Enter: pod detail │ Esc: back │ r: refresh[/dim]", id="ns_footer")
@@ -375,7 +376,7 @@ class NamespaceDetail(Screen):
         if table.cursor_coordinate is not None:
             row_idx = table.cursor_coordinate.row
             if row_idx < len(table.rows):
-                pod_name = list(table.rows.keys())[row_idx]
+                pod_name = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
                 self.app.push_screen(PodDetail(self.data, self.namespace, pod_name))
 
     def action_refresh(self) -> None:
@@ -404,7 +405,7 @@ class PodDetail(Screen):
         self.pod_name = pod_name
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield Static(self._info_text(), id="pod_info")
         yield Static(self._chart_text(), id="pod_chart")
         yield Static("  [dim]Esc: back[/dim]", id="pod_footer")
@@ -430,7 +431,6 @@ class PodDetail(Screen):
             f"[bold cyan]{pod.name}[/bold cyan]  in  [bold]{pod.namespace}[/bold]",
             f"Workload: {pod.workload_kind}/{pod.workload_name}",
             f"Restart count: {pod.restart_count}",
-            f"Health score: [{_eff_color(pw.efficiency_score if hasattr(pw, 'efficiency_score') else 50)}]—[/]",
         ]
         return "\n".join(lines)
 
@@ -477,7 +477,11 @@ class PodDetail(Screen):
 
         # Find recommendation for this pod
         for rec in d.recommendations:
-            if rec.target_namespace == self.namespace and rec.container_name == self.pod_name:
+            if (
+                rec.target_namespace == pod.namespace
+                and rec.target_kind == pod.workload_kind
+                and rec.target_name == pod.workload_name
+            ):
                 lines.append(f"[bold green]Recommendation:[/bold green] {rec.resource_type}: {rec.current_value} → {rec.suggested_value} ({rec.confidence})")
                 lines.append(f"  Savings: {sym}{rec.estimated_savings.monthly_usd * d.exchange_rate:.2f}/mo")
                 lines.append(f"  Reason: {rec.reason}")
@@ -503,7 +507,7 @@ class RecommendationsView(Screen):
     CSS = """
     RecommendationsView > DataTable { height: 1fr; }
     RecommendationsView > Static#rec_header { height: auto; padding: 0 1; background: $surface; }
-    RecommendationsView > Static#rec_footer { height: 1; dock: bottom; padding: 0 1; background: $surface; }
+    RecommendationsView > Static#rec_footer { height: auto; padding: 0 1; background: $surface; }
     """
 
     def __init__(self, data: TUIData) -> None:
@@ -511,10 +515,10 @@ class RecommendationsView(Screen):
         self.data = data
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield Static(self._summary_text(), id="rec_header")
         yield DataTable(id="rec_table")
-        yield Static("  [dim]Esc: back │ 1: dashboard │ r: refresh[/dim]", id="rec_footer")
+        yield Static("", id="rec_footer")
         yield Footer()
 
     def _summary_text(self) -> str:
@@ -537,7 +541,7 @@ class RecommendationsView(Screen):
         table.cursor_type = "row"
         table.zebra_stripes = True
         table.add_columns(
-            "Target", "Type", "Current", "Suggested", "Confidence", "Savings/mo", "Reason"
+            "Target", "Type", "Current", "Suggested", "Confidence", "Savings/mo"
         )
         d = self.data
         sym = _sym(d)
@@ -550,7 +554,6 @@ class RecommendationsView(Screen):
                 rec.suggested_value,
                 f"[{conf_color}]{rec.confidence}[/]",
                 f"{sym}{rec.estimated_savings.monthly_usd * d.exchange_rate:.2f}",
-                rec.reason,
             )
         table.focus()
 
@@ -559,6 +562,10 @@ class RecommendationsView(Screen):
 
     def action_refresh(self) -> None:
         self.app.refresh_data()
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        rec = self.data.recommendations[event.cursor_row]
+        self.query_one("#rec_footer", Static).update(rec.reason)
 
     def action_show_dashboard(self) -> None:
         self.app.pop_screen()
@@ -587,7 +594,7 @@ class CostDashboard(Screen):
         self.data = data
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield Static(self._summary_text(), id="cost_header")
         yield DataTable(id="cost_table")
         yield Static(self._chart_text(), id="cost_chart")
@@ -671,7 +678,7 @@ class HelpScreen(Screen):
     BINDINGS = [Binding("escape", "go_back", "Back")]
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(icon="◆")
         yield Static(
             "[bold]kube-saver Keyboard Shortcuts[/bold]\n\n"
             "  [cyan]j/k[/] or [cyan]↑/↓[/]     Navigate up/down\n"
@@ -707,22 +714,30 @@ class KubeSaverApp(App):
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, config: KubeSaverConfig | None = None) -> None:
+    def __init__(self, config: KubeSaverConfig | None = None, *, demo: bool = False) -> None:
         super().__init__()
-        self.config = config or load_config()
+        self.demo = demo
+        if demo:
+            self.sub_title = "Offline demo  •  Sample data"
+        self.config = KubeSaverConfig() if demo else config or load_config()
         self._data = TUIData()
         self._refresh_timer: Timer | None = None
 
-    def on_mount(self) -> None:
-        self.push_screen(Dashboard(self._data))
+    async def on_mount(self) -> None:
+        await self.push_screen(Dashboard(self._data))
         self.refresh_data()
-        self._refresh_timer = self.set_interval(30, self.refresh_data)
+        if not self.demo:
+            self._refresh_timer = self.set_interval(30, self.refresh_data)
 
     @work(exclusive=True, group="data_loader", thread=True)
     def refresh_data(self) -> None:
         """Reload data from the cluster in a background thread."""
-        new_data = load_data(self.config)
-        self._data = new_data
+        if self.demo:
+            from kube_saver.tui.demo import demo_snapshot
+
+            self._data = demo_snapshot(self.config)
+        else:
+            self._data = load_data(self.config)
         self.call_from_thread(self._update_screens)
 
     def _update_screens(self) -> None:

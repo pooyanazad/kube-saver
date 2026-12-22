@@ -6,9 +6,9 @@ description: Understand kube-saver, install the Python CLI, and review Kubernete
 
 # kube-saver: Kubernetes cost estimates and resource right-sizing
 
-kube-saver estimates Kubernetes CPU and memory costs from resource requests,
-metrics-server samples, and configured pricing rates. It runs locally and
-produces a terminal dashboard, HTML reports, and reviewable resource-change plans.
+Which deployments reserve the most CPU they aren't using? Try the dashboard
+with sample data, then check your own cluster and share the results as an
+offline HTML report.
 
 With Python 3.10 or later, run these commands in a virtual environment.
 The version check runs locally without a Kubernetes connection.
@@ -16,7 +16,13 @@ The version check runs locally without a Kubernetes connection.
 ```bash
 python -m pip install kube-saver
 kube-saver version
+kube-saver demo
 ```
+
+Press **2** to compare monthly estimates. All twelve pods contribute to
+requested capacity. Eleven have usage readings in this example.
+
+![Monthly estimates for the offline demo](screenshots/cost.png)
 
 | Task | Guide |
 |---|---|

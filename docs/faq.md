@@ -46,10 +46,10 @@ necessarily reduce node count or the cloud bill.
 
 ## Does kube-saver work without metrics-server?
 
-It runs with estimated samples and does not generate actionable right-sizing
-recommendations from those samples. Missing usage is represented as zero in the
-current analyzer, so displayed waste may equal all requested capacity. A 0%
-efficiency label in this mode does not prove that a workload is idle.
+Yes. Requested cost includes every scanned pod. Unused capacity and CPU
+efficiency include only pods with measurements. When no samples are available
+the dashboard shows `N/A` for those values. A measured zero still counts.
+The dashboard and notification alerts require complete coverage.
 
 Even when some metrics are available, check coverage: a missing or stale sample
 for an individual pod is treated as estimated. Invalid, incomplete, or
