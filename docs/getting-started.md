@@ -42,7 +42,7 @@ Alternatively, download a wheel from the selected
 against that release's `SHA256SUMS.txt`, and install the downloaded file:
 
 ```bash
-python -m pip install ./kube_saver-2.0.0-py3-none-any.whl
+python -m pip install ./kube_saver-2.1.0-py3-none-any.whl
 kube-saver version
 ```
 

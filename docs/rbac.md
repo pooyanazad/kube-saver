@@ -138,7 +138,10 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
 ```
 
-> Replace `MY-NAMESPACE` with each target namespace in the manifest and config. Node totals and namespace labels need cluster-wide permissions, so they are unavailable in this mode. `doctor` checks the selected namespaces when `namespace_filter` is set.
+> Replace `MY-NAMESPACE` with each target namespace in the manifest and config. Node totals and namespace labels need cluster-wide permissions. You may see
+> `403 Forbidden` for `list_namespace` or `list_node` while a scoped scan succeeds.
+> Check the exit code and pod coverage. A denied pod listing in every selected
+> namespace causes `report` to exit with code 4. `doctor` checks the selected namespaces when `namespace_filter` is set.
 
 ---
 
