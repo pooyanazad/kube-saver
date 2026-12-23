@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
 from click.testing import CliRunner
 
 from kube_saver import cli as cli_mod
@@ -204,3 +207,85 @@ def test_missing_metrics_report_keeps_requested_cost(monkeypatch, tmp_path) -> N
     assert "0/1" in html.read_text()
     assert "N/A" in html.read_text()
     assert "Efficiency by Namespace" not in html.read_text()
+
+
+@pytest.mark.parametrize("alias", ["out", "./out", "sub/../out", "symlink", "hardlink"])
+def test_report_rejects_shared_output_before_analysis(monkeypatch, tmp_path, alias):
+    monkeypatch.chdir(tmp_path)
+    analyze = Mock()
+    monkeypatch.setattr(cli_mod, "_safe_run_analysis", analyze)
+    output = Path("out")
+    output.write_text("original")
+    Path("sub").mkdir()
+    if alias == "symlink":
+        Path(alias).symlink_to(output)
+    elif alias == "hardlink":
+        Path(alias).hardlink_to(output)
+
+    result = CliRunner().invoke(cli_mod.cli, ["report", "-o", "out", "--json", alias])
+
+    assert result.exit_code == 2
+    assert "HTML" in result.output and "JSON" in result.output
+    assert output.read_text() == "original"
+    analyze.assert_not_called()
+
+
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize("flag", ["-o", "--json"])
+def test_report_protects_history(monkeypatch, tmp_path, custom, flag):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    analyze = Mock()
+    monkeypatch.setattr(cli_mod, "_safe_run_analysis", analyze)
+    database = tmp_path / "custom.db" if custom else cli_mod._database(None)
+    database.parent.mkdir(exist_ok=True)
+    database.write_bytes(b"history")
+    alias = tmp_path / "alias"
+    alias.symlink_to(database)
+    other = tmp_path / "other"
+    other.write_text("original")
+    html, data = (alias, other) if flag == "-o" else (other, alias)
+    args = ["report", "-o", str(html), "--json", str(data)]
+    if custom:
+        args.extend(["--period", "1d", "--database", str(database)])
+
+    result = CliRunner().invoke(cli_mod.cli, args)
+
+    assert result.exit_code == 2
+    assert "history database" in result.output
+    assert database.read_bytes() == b"history"
+    assert other.read_text() == "original"
+    analyze.assert_not_called()
+
+
+@pytest.mark.parametrize("failed", ["html", "json"])
+@pytest.mark.parametrize("error", ["directory", "permission"])
+def test_report_write_error_names_failed_and_saved_files(monkeypatch, tmp_path, failed, error):
+    _install_fakes(monkeypatch, _MeasuredRuntime)
+    html = tmp_path / "report.html"
+    data = tmp_path / "report.json"
+    target = html if failed == "html" else data
+    if error == "directory":
+        target.mkdir()
+    else:
+        write_text = Path.write_text
+
+        def write(path, *args, **kwargs):
+            if path == target:
+                raise PermissionError("Permission denied")
+            return write_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "write_text", write)
+
+    result = CliRunner().invoke(
+        cli_mod.cli, ["report", "-o", str(html), "--json", str(data)],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 1
+    assert str(target) in result.output
+    assert "Traceback" not in result.output
+    if failed == "json":
+        assert f"HTML report saved to {html}" in result.output
+        assert html.stat().st_size > 0
+    else:
+        assert not data.exists()

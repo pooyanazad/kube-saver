@@ -93,6 +93,11 @@ kube-saver report -o cost-report.html
 | `-o, --output PATH` | Output HTML file path (default: `kube-saver-report.html`) |
 | `--json PATH` | Also write a JSON summary alongside the HTML |
 
+Use separate files for HTML and JSON. Both paths must also be separate from
+`~/.kube-saver/history.db`, even without `--period`, and from any database
+you select with `--database`. If the JSON write fails, the command exits
+with an error and tells you where it saved the HTML report.
+
 The JSON `summary` gives the measured and total pod counts, CPU efficiency,
 and monthly estimates for requests, unused capacity and suggested reductions.
 Without readings, unused capacity and suggested reductions are `null`.
