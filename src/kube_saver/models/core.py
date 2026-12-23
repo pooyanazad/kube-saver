@@ -376,6 +376,7 @@ class ScanResult:
 
     Attributes:
         pods: Pods successfully collected before any failure.
+        namespaces: Selected namespaces, including those with no pods.
         ok: True when the scan completed with no errors.
         partial: True when at least one namespace failed but some pods
             were still collected.
@@ -388,47 +389,48 @@ class ScanResult:
     partial: bool = False
     failed: bool = False
     errors: list[str] = field(default_factory=list)
+    namespaces: list[NamespaceInfo] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # Pod-only callers may have no namespace metadata.
+        if self.pods and not self.namespaces:
+            names = sorted({pod.namespace for pod in self.pods})
+            self.namespaces = [NamespaceInfo(name) for name in names]
 
     @classmethod
-    def success(cls, pods: list[PodResourceInfo]) -> ScanResult:
+    def success(
+        cls, pods: list[PodResourceInfo], *, namespaces: list[NamespaceInfo] | None = None
+    ) -> ScanResult:
         """Build a fully-successful scan result with no errors."""
-        return cls(
-            pods=list(pods),
-            ok=True,
-            partial=False,
-            failed=False,
-            errors=[],
-        )
+        return cls(pods=list(pods), namespaces=list(namespaces or []))
 
     @classmethod
     def partial_success(
         cls,
         pods: list[PodResourceInfo],
         errors: list[str],
+        *,
+        namespaces: list[NamespaceInfo] | None = None,
     ) -> ScanResult:
-        """Build a partial result: some pods collected, with errors.
-
-        Args:
-            pods: Pods that were successfully collected.
-            errors: One human-readable string per failed namespace.
-        """
+        """Build a partial result with usable pods and listing errors."""
         return cls(
             pods=list(pods),
             ok=False,
             partial=True,
-            failed=False,
             errors=list(errors),
+            namespaces=list(namespaces or []),
         )
 
     @classmethod
-    def failure(cls, errors: list[str]) -> ScanResult:
+    def failure(
+        cls, errors: list[str], *, namespaces: list[NamespaceInfo] | None = None
+    ) -> ScanResult:
         """Build a total failure: no pods collected, with errors."""
         return cls(
-            pods=[],
             ok=False,
-            partial=False,
             failed=True,
             errors=list(errors),
+            namespaces=list(namespaces or []),
         )
 
 

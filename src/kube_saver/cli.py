@@ -34,7 +34,7 @@ from kube_saver.analyzers.resource_waste import (
 from kube_saver.collectors.k8s_client import K8sClient
 from kube_saver.collectors.runtime import RuntimeCollector
 from kube_saver.history import RETENTION, History
-from kube_saver.models.core import NamespaceInfo, Recommendation, ScanResult
+from kube_saver.models.core import Recommendation, ScanResult
 from kube_saver.pricing.engine import PricingEngine
 from kube_saver.recommenders.engine import generate_recommendations
 
@@ -62,12 +62,6 @@ def _run_analysis(history: History | None = None) -> tuple[
     client.connect()
     scan = client.get_all_pods()
     pods = scan.pods
-    # Reuse the pod listing on each collection tick. A second namespace query
-    # could drop samples if it fails or the namespace list changes mid-scan.
-    namespaces = (
-        [NamespaceInfo(name) for name in sorted({pod.namespace for pod in pods})]
-        if history else client.get_namespaces()
-    )
 
     runtime = RuntimeCollector(
         prefer_ebpf=True,
@@ -77,7 +71,7 @@ def _run_analysis(history: History | None = None) -> tuple[
     runtime_result = runtime.collect_all_pods(pods)
 
     resource_report = analyze_resource_waste(
-        namespaces,
+        scan.namespaces,
         pods,
         metrics_available=runtime_result.metrics_available,
     )
@@ -302,25 +296,61 @@ def collect(interval: str, database: Path | None, once: bool) -> None:
 # ── Report ────────────────────────────────────────────────────────────────
 
 
+def _same_file(first: Path, second: Path) -> bool:
+    """Compare new paths by name and existing files by identity, including hard links."""
+    try:
+        return first.resolve() == second.resolve() or first.samefile(second)
+    except FileNotFoundError:
+        return False
+    except (OSError, RuntimeError) as exc:
+        raise click.ClickException(f"Cannot compare {first} and {second}: {exc}") from exc
+
+
+def _write_report(path: Path, content: str, *, saved_html: Path | None = None) -> None:
+    try:
+        path.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        message = f"Cannot write {path}: {exc.strerror or exc}"
+        if saved_html:
+            message += f"\nHTML report saved to {saved_html}"
+        raise click.ClickException(message) from exc
+
+
+_report_path = click.Path(path_type=Path, readable=False)
+
+
 @cli.command()
-@click.option("-o", "--output", default="kube-saver-report.html", help="Output HTML file path.")
-@click.option("--json", "json_output", default=None, type=click.Path(), help="Also write a JSON report.")
+@click.option(
+    "-o", "--output", default="kube-saver-report.html", type=_report_path,
+    help="Output HTML file path.",
+)
+@click.option("--json", "json_output", type=_report_path, help="Also write a JSON report.")
 @_period_option
 @_database_option
-def report(output: str, json_output: str | None, period: str | None, database: Path | None) -> None:
+def report(
+    output: Path, json_output: Path | None, period: str | None, database: Path | None
+) -> None:
     """Generate a self-contained HTML executive report."""
     history = _history(period, database)
-    if history and any(
-        name and Path(name).resolve() == history.path.resolve() for name in (output, json_output)
-    ):
-        raise click.UsageError("Choose output paths separate from the history database.")
+    if json_output and _same_file(output, json_output):
+        raise click.UsageError(
+            f"HTML and JSON reports need different paths: {output} and {json_output}"
+        )
+    default_db = _database(None)
+    for path in (output, json_output):
+        if path is None:
+            continue
+        if _same_file(path, default_db) or (database and _same_file(path, database)):
+            raise click.UsageError(
+                f"Choose a path separate from the history database: {path}"
+            )
+
     resource_report, cost_report, recs, scan = _safe_run_analysis(history)
     from kube_saver.exporters.report_generator import generate_html_report
     result = generate_html_report(
         resource_report, cost_report, recs, degraded_errors=scan.errors, history=history
     )
-    Path(output).write_text(result.html, encoding="utf-8")
-    click.echo(f"Report written to {output}")
+    _write_report(output, result.html)
     if json_output:
         from kube_saver.exporters.json_output import build_json_report
 
@@ -337,7 +367,10 @@ def report(output: str, json_output: str | None, period: str | None, database: P
                 "period_seconds": history.period,
                 "workloads": [asdict(workload) for workload in history.workloads or []],
             }
-        Path(json_output).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        _write_report(json_output, json.dumps(payload, indent=2) + "\n", saved_html=output)
+
+    click.echo(f"Report written to {output}")
+    if json_output:
         click.echo(f"JSON report written to {json_output}")
 
 

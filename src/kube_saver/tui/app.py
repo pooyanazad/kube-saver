@@ -207,6 +207,13 @@ class Dashboard(Screen):
                 key=name,
             )
 
+    def set_data(self, data: TUIData) -> None:
+        self.data = data
+        self.query_one(SummaryBar).set_data(data)
+        self._refresh_table()
+        self._refresh_alerts()
+        self._refresh_status()
+
     def _refresh_table(self) -> None:
         table = self.query_one("#ns_table", DataTable)
         self._populate_table(table, self._filter)
@@ -340,7 +347,13 @@ class NamespaceDetail(Screen):
         self._populate(table)
         table.focus()
 
+    def set_data(self, data: TUIData) -> None:
+        self.data = data
+        self.query_one("#ns_header", Static).update(self._header_text())
+        self._populate(self.query_one("#pod_table", DataTable))
+
     def _populate(self, table: DataTable) -> None:
+        table.clear()
         d = self.data
         if not d.resource_report:
             return
@@ -543,8 +556,18 @@ class RecommendationsView(Screen):
         table.add_columns(
             "Target", "Type", "Current", "Suggested", "Confidence", "Savings/mo"
         )
+        self._populate(table)
+        table.focus()
+
+    def set_data(self, data: TUIData) -> None:
+        self.data = data
+        self.query_one("#rec_header", Static).update(self._summary_text())
+        self._populate(self.query_one("#rec_table", DataTable))
+
+    def _populate(self, table: DataTable) -> None:
+        row = table.cursor_row
+        table.clear()
         d = self.data
-        sym = _sym(d)
         for rec in d.recommendations:
             conf_color = {"high": "green", "medium": "yellow", "low": "dim"}.get(rec.confidence, "white")
             table.add_row(
@@ -553,9 +576,16 @@ class RecommendationsView(Screen):
                 rec.current_value,
                 rec.suggested_value,
                 f"[{conf_color}]{rec.confidence}[/]",
-                f"{sym}{rec.estimated_savings.monthly_usd * d.exchange_rate:.2f}",
+                _fmt_cost(d, rec.estimated_savings.monthly_usd),
             )
-        table.focus()
+        if table.row_count:
+            table.move_cursor(row=min(row, table.row_count - 1))
+        self._show_reason(table)
+
+    def _show_reason(self, table: DataTable) -> None:
+        recs = self.data.recommendations
+        reason = recs[table.cursor_row].reason if recs else ""
+        self.query_one("#rec_footer", Static).update(reason)
 
     def action_go_back(self) -> None:
         self.app.pop_screen()
@@ -564,8 +594,7 @@ class RecommendationsView(Screen):
         self.app.refresh_data()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        rec = self.data.recommendations[event.cursor_row]
-        self.query_one("#rec_footer", Static).update(rec.reason)
+        self._show_reason(event.data_table)
 
     def action_show_dashboard(self) -> None:
         self.app.pop_screen()
@@ -644,8 +673,18 @@ class CostDashboard(Screen):
             "Namespace", "Measured", "CPU Waste", "Mem Waste",
             "Waste/mo", "Efficiency"
         )
+        self._populate(table)
+        table.focus()
+
+    def set_data(self, data: TUIData) -> None:
+        self.data = data
+        self.query_one("#cost_header", Static).update(self._summary_text())
+        self.query_one("#cost_chart", Static).update(self._chart_text())
+        self._populate(self.query_one("#cost_table", DataTable))
+
+    def _populate(self, table: DataTable) -> None:
+        table.clear()
         d = self.data
-        sym = _sym(d)
         if not d.cost_report:
             return
         for ns in d.cost_report.namespaces:
@@ -655,10 +694,9 @@ class CostDashboard(Screen):
                 f"{ns.measured_pods}/{ns.pod_count}",
                 f"{ns.cpu_waste_millicores:.0f}m" if ns.measured_pods else "N/A",
                 f"{ns.memory_waste_bytes / 1024**2:.0f}Mi" if ns.measured_pods else "N/A",
-                f"{sym}{ns.cost_waste.monthly_usd * d.exchange_rate:.2f}" if ns.measured_pods else "N/A",
+                _fmt_cost(d, ns.cost_waste.monthly_usd) if ns.measured_pods else "N/A",
                 f"[{_eff_color(eff)}]{eff:.0f}%[/]" if eff is not None else "N/A",
             )
-        table.focus()
 
     def action_go_back(self) -> None:
         self.app.pop_screen()
@@ -741,18 +779,12 @@ class KubeSaverApp(App):
         self.call_from_thread(self._update_screens)
 
     def _update_screens(self) -> None:
-        """Push fresh data into the current screen."""
-        screen = self.screen
-        if isinstance(screen, Dashboard):
-            screen.data = self._data
-            try:
-                summary = screen.query_one(SummaryBar)
-                summary.set_data(self._data)
-            except Exception:
-                pass
-            screen._refresh_table()
-            screen._refresh_alerts()
-            screen._refresh_status()
+        """Keep the dashboard and any open views on the same snapshot."""
+        for screen in self.screen_stack:
+            if isinstance(
+                screen, (Dashboard, RecommendationsView, CostDashboard, NamespaceDetail)
+            ):
+                screen.set_data(self._data)
 
     def action_quit(self) -> None:
         self.exit()

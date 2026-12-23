@@ -648,10 +648,10 @@ class K8sClient:
                 errors.append(f"{ns.name}: {error}")
 
         if errors and not all_pods:
-            return ScanResult.failure(errors)
+            return ScanResult.failure(errors, namespaces=namespaces)
         if errors:
-            return ScanResult.partial_success(all_pods, errors)
-        return ScanResult.success(all_pods)
+            return ScanResult.partial_success(all_pods, errors, namespaces=namespaces)
+        return ScanResult.success(all_pods, namespaces=namespaces)
 
     def get_nodes_with_pods(self) -> dict[str, list[str]]:
         """Map node name to list of pod names running on it."""
