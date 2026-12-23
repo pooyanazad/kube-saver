@@ -34,7 +34,7 @@ from kube_saver.analyzers.resource_waste import (
 from kube_saver.collectors.k8s_client import K8sClient
 from kube_saver.collectors.runtime import RuntimeCollector
 from kube_saver.history import RETENTION, History
-from kube_saver.models.core import NamespaceInfo, Recommendation, ScanResult
+from kube_saver.models.core import Recommendation, ScanResult
 from kube_saver.pricing.engine import PricingEngine
 from kube_saver.recommenders.engine import generate_recommendations
 
@@ -62,12 +62,6 @@ def _run_analysis(history: History | None = None) -> tuple[
     client.connect()
     scan = client.get_all_pods()
     pods = scan.pods
-    # Reuse the pod listing on each collection tick. A second namespace query
-    # could drop samples if it fails or the namespace list changes mid-scan.
-    namespaces = (
-        [NamespaceInfo(name) for name in sorted({pod.namespace for pod in pods})]
-        if history else client.get_namespaces()
-    )
 
     runtime = RuntimeCollector(
         prefer_ebpf=True,
@@ -77,7 +71,7 @@ def _run_analysis(history: History | None = None) -> tuple[
     runtime_result = runtime.collect_all_pods(pods)
 
     resource_report = analyze_resource_waste(
-        namespaces,
+        scan.namespaces,
         pods,
         metrics_available=runtime_result.metrics_available,
     )

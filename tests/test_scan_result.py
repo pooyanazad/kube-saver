@@ -232,6 +232,7 @@ class TestGetAllPodsScanResult:
         result = client.get_all_pods()
 
         assert result.partial is True
+        assert [ns.name for ns in result.namespaces] == ["team-a", "team-b"]
         assert [p.name for p in result.pods] == ["api-0"]
         assert len(result.errors) == 1
         assert result.errors[0].startswith("team-b:")
@@ -261,6 +262,7 @@ class TestGetAllPodsScanResult:
         assert result.partial is False
         assert result.failed is True
         assert result.pods == []
+        assert [ns.name for ns in result.namespaces] == ["team-a", "team-b"]
         assert len(result.errors) == 2
         assert all(e.startswith("team-") for e in result.errors)
         assert all("504" in e for e in result.errors)
@@ -338,3 +340,62 @@ class TestGetAllPodsScanResult:
         assert core.list_namespaced_pod.call_args_list == [
             call(namespace, _request_timeout=5) for namespace in expected_namespaces
         ]
+
+
+@pytest.mark.parametrize("view", ["cli", "dashboard"])
+@pytest.mark.parametrize("discovery", ["listed", "restricted", "failed"])
+def test_analysis_uses_the_namespaces_from_one_scan(
+    monkeypatch, tmp_path, view, discovery
+) -> None:
+    from kube_saver import cli, config
+    from kube_saver.collectors.runtime import RuntimeCollectionResult, RuntimeCollector
+    from kube_saver.models.core import ClusterInfo
+    from kube_saver.tui import data
+
+    client, fakes = _build_client(monkeypatch, tmp_path)
+    core = fakes["core_api"]
+    prod = _namespace("prod")
+    prod.metadata.labels = {"team": "payments"}
+    first = MagicMock(items=[prod, _namespace("empty")])
+    if discovery != "listed":
+        first = ApiException(status=403, reason="Forbidden")
+    if discovery == "restricted":
+        client.namespace_filter = ["prod"]
+    core.list_namespace.side_effect = [first, MagicMock(items=[])]
+    core.list_namespaced_pod.side_effect = [
+        MagicMock(items=[_pod("api-0", "prod")]), MagicMock(items=[]),
+    ]
+
+    monkeypatch.setattr(client, "connect", lambda: None)
+    monkeypatch.setattr(client, "get_cluster_info", lambda: ClusterInfo("test", "test"))
+    monkeypatch.setattr(cli if view == "cli" else data, "K8sClient", lambda **kw: client)
+    monkeypatch.setattr(config, "load_config", config.KubeSaverConfig)
+    monkeypatch.setattr(
+        RuntimeCollector, "collect_all_pods", lambda self, pods: RuntimeCollectionResult()
+    )
+
+    if view == "cli":
+        report, _, _, scan = cli._run_analysis()
+        assert scan.failed == (discovery == "failed")
+        errors = scan.errors
+    else:
+        snapshot = data.load_data(config.KubeSaverConfig())
+        assert snapshot.connected
+        report = snapshot.resource_report
+        assert snapshot.degraded == (discovery == "failed")
+        errors = snapshot.degraded_errors
+
+    core.list_namespace.assert_called_once()
+    if discovery == "failed":
+        assert report.total_pods == 0
+        assert errors == ["get_namespaces: http 403: Forbidden"]
+        core.list_namespaced_pod.assert_not_called()
+    else:
+        assert not errors
+        assert report.total_pods == 1
+        counts = {ns.namespace.name: ns.pod_count for ns in report.namespaces}
+        if discovery == "listed":
+            assert counts == {"prod": 1, "empty": 0}
+            assert report.namespaces[0].namespace.labels == {"team": "payments"}
+        else:
+            assert counts == {"prod": 1}

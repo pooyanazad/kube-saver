@@ -83,7 +83,6 @@ def load_data(config: KubeSaverConfig) -> TUIData:
 
     try:
         data.cluster = client.get_cluster_info()
-        namespaces = client.get_namespaces()
         scan = client.get_all_pods()
         pods = scan.pods
         # C3.2a: a partial (or fully-failed) scan marks the snapshot as
@@ -115,7 +114,7 @@ def load_data(config: KubeSaverConfig) -> TUIData:
     data.metric_source = runtime_result.source
     data.warnings.extend(runtime_result.warnings)
 
-    return analyze_snapshot(config, data, namespaces, pods)
+    return analyze_snapshot(config, data, scan.namespaces, pods)
 
 
 def analyze_snapshot(
