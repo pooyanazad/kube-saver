@@ -71,6 +71,15 @@ docker build -t kube-saver:local .
 docker run --rm kube-saver:local version
 ```
 
+## Use of AI
+
+AI-assisted coding is welcome. If you use an AI assistant to write code, include
+`assisted by LLM` in the commit message. Review and test the code yourself before
+submitting it.
+
+Write commit messages and pull request titles and descriptions in your own words,
+without using AI to generate them.
+
 ## Pull requests
 
 Before starting work, contributors should check whether an open issue exists for the proposed change. If one exists, they should comment on the issue to indicate that they are working on it, or ask a maintainer to assign it to them. This helps prevent duplicated work.
